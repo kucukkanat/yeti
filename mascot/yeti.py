@@ -9,11 +9,18 @@ def leather(m,base):
     add=n.new('ShaderNodeMath'); add.operation='ADD'; bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.16; bp.inputs['Distance'].default_value=.006
     for q in (a,v): nt.links.new(tc.outputs['Object'],q.inputs['Vector'])
     nt.links.new(a.outputs[0],add.inputs[0]); nt.links.new(v.outputs['Distance'],add.inputs[1]); nt.links.new(add.outputs[0],bp.inputs['Height']); nt.links.new(bp.outputs[0],b.inputs['Normal'])
-    g=n.new('ShaderNodeNewGeometry'); r=n.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position=.40; r.color_ramp.elements[1].position=.56
-    c=np.array(lin(base)); r.color_ramp.elements[0].color=(*(c[:3]*[.34,.36,.46]),1); r.color_ramp.elements[1].color=(*(c[:3]*1.12),1); e=r.color_ramp.elements.new(.495); e.color=tuple(c)
+    g=n.new('ShaderNodeNewGeometry'); r=n.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position=.43; r.color_ramp.elements[1].position=.56
+    c=np.array(lin(base)); r.color_ramp.elements[0].color=(*(c[:3]*[.22,.24,.34]),1); r.color_ramp.elements[1].color=(*(c[:3]*1.12),1); e=r.color_ramp.elements.new(.495); e.color=tuple(c)
     nt.links.new(g.outputs['Pointiness'],r.inputs[0]); nt.links.new(r.outputs[0],b.inputs['Base Color'])
 leather(SK,'#667894'); UND=mat('under','#FBF7FA',rough=.95,sss=0); DK=mat('dark','#171A2B',rough=.25,sss=0,coat=.4)
-SC=mat('scarf','#B03A14',rough=.85,sss=0,sheen=.12); HM=hair_mat('fur','#F6EFEC',rough=.6,radial=.95,random=.03)
+SC=mat('scarf','#B03A14',rough=.85,sss=0,sheen=.35)
+def knit(m):
+    nt=m.node_tree; n=nt.nodes; b=n['Principled BSDF']; tc=n.new('ShaderNodeTexCoord'); w=n.new('ShaderNodeTexWave'); w.bands_direction='DIAGONAL'; w.inputs['Scale'].default_value=17; w.inputs['Distortion'].default_value=3.5; w.inputs['Detail'].default_value=3; w.inputs['Detail Scale'].default_value=5
+    f=n.new('ShaderNodeTexNoise'); f.inputs['Scale'].default_value=170; f.inputs['Detail'].default_value=4; a=n.new('ShaderNodeMath'); a.operation='MULTIPLY_ADD'; a.inputs[1].default_value=.55; bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.55; bp.inputs['Distance'].default_value=.012
+    for q in (w,f): nt.links.new(tc.outputs['Object'],q.inputs['Vector'])
+    nt.links.new(w.outputs[1],a.inputs[0]); nt.links.new(f.outputs[0],a.inputs[2]); nt.links.new(a.outputs[0],bp.inputs['Height']); nt.links.new(bp.outputs[0],b.inputs['Normal'])
+    mx=n.new('ShaderNodeMix'); mx.data_type='RGBA'; mx.inputs[6].default_value=lin('#8E2A0C'); mx.inputs[7].default_value=lin('#C4491F'); nt.links.new(a.outputs[0],mx.inputs[0]); nt.links.new(mx.outputs[2],b.inputs['Base Color'])
+knit(SC); HM=hair_mat('fur','#F6EFEC',rough=.6,radial=.95,random=.03)
 _n=HM.node_tree; _o=[x for x in _n.nodes if x.type=='OUTPUT_MATERIAL'][0]; _h=[x for x in _n.nodes if x.type=='BSDF_HAIR_PRINCIPLED'][0]
 _d=_n.nodes.new('ShaderNodeBsdfDiffuse'); _d.inputs[0].default_value=lin('#EFE8E6'); _e=_n.nodes.new('ShaderNodeEmission'); _e.inputs[0].default_value=lin('#DCD3EA'); _e.inputs[1].default_value=.035
 _m=_n.nodes.new('ShaderNodeMixShader'); _m.inputs[0].default_value=.35; _a=_n.nodes.new('ShaderNodeAddShader')
@@ -50,7 +57,7 @@ carve(hr,[[(-.985,.17,1),(-.982,.24,1),(-1.0,.33,.0)],[(-.868,.16,1),(-.868,.25,
 X,Y,Z=.88,-.45,1.2
 hl=merge('handL',[ball('b',(X+.045,Y+.0,Z),(.13,.135,.215)),ball('b2',(X+.03,Y+.0,Z-.06),(.13,.13,.15)),ball('w',(X+.03,Y+.11,Z-.13),(.12,.12,.13))]+
   [tube('f',[(X+.1,Y-.045,Z+dz),(X-.0,Y-.095,Z+dz+.004),(X-.09+dx,Y-.07,Z+dz),(X-.075+dx,Y+.03,Z+dz)],[r,r*1.04,r,r*.9]) for dz,dx,r in((.112,0,.083),(-.002,-.012,.083),(-.114,.014,.08))]+
-  [tube('t',[(X+.05,Y+.045,Z+.12),(X+.045,Y+.02,Z+.24),(X+.02,Y-.0,Z+.32),(X+.025,Y+.0,Z+.375)],[.1,.09,.097,.085])],SK,voxel=.0105,smooth=6)
+  [tube('t',[(X+.055,Y+.05,Z+.12),(X+.075,Y+.02,Z+.215),(X+.03,Y-.01,Z+.29),(X-.012,Y-.005,Z+.36)],[.105,.08,.104,.088])],SK,voxel=.0105,smooth=6)
 carve(hl,[[(X-.2,Z+.054,1),(X-.08,Z+.056,1),(X+.0,Z+.06,.8),(X+.065,Z+.064,0)],[(X-.2,Z-.06,1),(X-.08,Z-.058,1),(X+.0,Z-.054,.8),(X+.065,Z-.05,0)]],.015,.011,lambda p:p[:,1]<Y+.02)
 carve(hl,[[(X-.07,Z+.2,.7),(X+.03,Z+.205,1),(X+.12,Z+.17,.3)]],.010,.012,lambda p:p[:,1]<Y+.02)      # where the thumb tucks behind
 carve(hl,[[(X-.02,Z+.3,0),(X+.02,Z+.297,.5),(X+.07,Z+.305,0)]],.008,.01,lambda p:p[:,1]<Y)          # faint thumb joint
@@ -59,7 +66,7 @@ def foot(s):
     cx=s*.45; o=merge('foot',[ball('d',(cx,-.12,.075),(.262,.32,.185)),ball('h',(cx,.02,.1),(.2,.2,.15)),
       ball('t1',(cx+s*.185,-.25,.075),(.105,.165,.13)),ball('t2',(cx+s*.022,-.31,.082),(.128,.17,.148)),ball('t3',(cx-s*.158,-.265,.082),(.138,.175,.143))],SK,voxel=.0115,smooth=9)
     f=lambda p:np.clip((-.02-p[:,1])/.12,0,1)
-    carve(o,[[(cx+s*.125,-.06,1),(cx+s*.12,.08,1),(cx+s*.09,.17,.75),(cx+s*.05,.225,0)],[(cx-s*.075,-.06,1),(cx-s*.07,.09,1),(cx-s*.05,.18,.75),(cx-s*.015,.235,0)]],.024,.013,f)
+    carve(o,[[(cx+s*.125,-.06,1),(cx+s*.12,.08,1),(cx+s*.09,.17,.75),(cx+s*.05,.225,0)],[(cx-s*.075,-.06,1),(cx-s*.07,.09,1),(cx-s*.05,.18,.75),(cx-s*.015,.235,0)]],.03,.0115,f)
     me=o.data; v=np.empty(len(me.vertices)*3,'f'); me.vertices.foreach_get('co',v); v=v.reshape(-1,3); z=v[:,2]; v[:,2]=np.where(z<.02,.02+(z-.02)*.12,z); me.vertices.foreach_set('co',v.ravel()); me.update(); return o   # weight flattens the sole
 feet=[foot(-1),foot(1)]
 # ---- ears
@@ -117,13 +124,13 @@ def hl_len(P):
     L=np.where(f&(q[:,2]>.05)&(q[:,2]<.3),.095,L); L=np.where(f&(q[:,2]<=.05)&(np.abs(q[:,0])>.3),.12,L); L=np.where(f&(q[:,2]<-.12),.13,L); return L
 G=dict(radius=.0034,tip=.12,clump=.88,clump_tip=2.4,noise=.045,gravity=.1)
 groom('f_head',head,HM,count=int(36000*K),length=hl_len,comb=comb_h,lift=.12,clump_n=260,mask=hm,seed=1,**{**G,'gravity':.05})
-def tufts(name,o,m,specs,dens=1.,seed=0,split=4,world=False,over=()):
+def tufts(name,o,m,specs,dens=1.,seed=0,split=3,world=False,over=()):
     """Hero locks. spec: root (head space), direction, length, root half-width, bend. Strands start flat on the skin and gather into one clean point."""
     rng=np.random.default_rng(seed); mw=o.matrix_world; tree=lambda q:BVHTree.FromPolygons([q.matrix_world@v.co for v in q.data.vertices],[tuple(p.vertices) for p in q.data.polygons]); bv=tree(o); ov=[tree(q) for q in over]; t=np.linspace(0,1,10); XS=[]; CI=[]
     full=[]
     for r,d,L,w,bend in specs:   # every lock is a bundle: one leader and several shorter, slightly stray companions
-        r,d=np.array(r,float),unit(np.array(d,float)); full.append((r,d,L,w*.62,bend)); sd=unit(np.cross(d,[0,-1,.25]))
-        for q in range(split): u=(q+.5)/split*2-1; full.append((r+sd*u*w*.95+rng.normal(0,.012,3),d+sd*u*.24+rng.normal(0,.06,3),L*rng.uniform(.6,.88),w*rng.uniform(.38,.55),bend))
+        r,d=np.array(r,float),unit(np.array(d,float)); full.append((r,d,L,w*.8,bend)); sd=unit(np.cross(d,[0,-1,.25]))
+        for q in range(split): u=(q+.5)/split*2-1; full.append((r+sd*u*w*.95+rng.normal(0,.012,3),d+sd*u*.17+rng.normal(0,.04,3),L*rng.uniform(.62,.86),w*rng.uniform(.5,.68),bend))
     for ci,(r,d,L,w,bend) in enumerate(full):
         r,d,bend=np.array(r,float),unit(np.array(d,float)),np.array(bend,float)
         if not world: r,d,bend=np.array(hp(*r)),HRn@d,HRn@bend
@@ -146,10 +153,10 @@ def tufts(name,o,m,specs,dens=1.,seed=0,split=4,world=False,over=()):
 import lib; GROOMS=lib.GROOMS
 tufts('f_hero',head,HM,[
   # the crest: broad overlapping locks swept up and to his right, tallest one in front of the parting
-  ((.02,-.04,.41),(-.74,-.10,.58),.31,.17,(.0,0,.10)), ((.08,.0,.42),(-.55,-.05,.72),.24,.16,(-.10,0,.05)), ((-.08,-.03,.39),(-.95,-.1,.30),.36,.17,(0,0,.06)),
-  ((-.20,-.03,.33),(-1,-.10,.02),.31,.16,(0,0,-.04)), ((-.31,-.03,.22),(-.95,-.12,-.35),.28,.15,(-.05,0,-.04)), ((-.02,.10,.40),(-.75,.35,.45),.28,.17,(0,0,0)), ((-.18,.08,.34),(-1,.25,.1),.28,.16,(0,0,-.05)),
+  ((.02,-.04,.41),(-.82,-.10,.46),.30,.18,(.0,0,.12)), ((.08,.0,.42),(-.68,-.05,.58),.22,.17,(-.10,0,.05)), ((-.08,-.03,.39),(-.95,-.1,.30),.36,.17,(0,0,.06)),
+  ((-.20,-.03,.33),(-1,-.10,.02),.31,.16,(0,0,-.04)), ((-.31,-.03,.22),(-.95,-.12,-.35),.28,.15,(-.05,0,-.04)), ((-.02,.10,.40),(-.85,.35,.28),.26,.17,(0,0,0)), ((-.18,.08,.34),(-1,.25,.1),.28,.16,(0,0,-.05)),
   # shorter answer on the other side of the parting
-  ((.16,-.02,.39),(.62,-.05,.62),.20,.12,(.0,0,.14)), ((.22,-.02,.35),(.92,-.05,.22),.23,.13,(.04,0,-.02)), ((.31,-.03,.27),(.95,-.08,-.22),.25,.14,(.03,0,-.10)), ((.38,-.03,.14),(.80,-.1,-.60),.23,.13,(.04,0,-.04)),
+  ((.16,-.02,.39),(.70,-.05,.48),.17,.12,(.0,0,.14)), ((.22,-.02,.35),(.92,-.05,.22),.23,.13,(.04,0,-.02)), ((.31,-.03,.27),(.95,-.08,-.22),.25,.14,(.03,0,-.10)), ((.38,-.03,.14),(.80,-.1,-.60),.23,.13,(.04,0,-.04)),
   # fringe across the brow, dipping to a point beside the parting
   ((.05,-.2,.35),(-.80,-.42,-.30),.27,.15,(-.02,.10,-.24)), ((-.03,-.17,.37),(-.92,-.34,-.2),.29,.16,(-.03,.1,-.24)), ((.10,-.22,.34),(-.5,-.45,-.45),.19,.11,(0,.10,-.10)),
   ((.14,-.23,.33),(.22,-.45,-.55),.145,.08,(.05,.1,-.08)), ((.18,-.2,.34),(.72,-.4,-.40),.29,.13,(.05,.12,-.25)), ((.06,-.1,.41),(-.85,-.45,.05),.32,.18,(0,0,-.16)), ((.14,.08,.41),(.2,.8,-.1),.3,.2,(0,0,-.2))],dens=K*1.15,seed=2)
