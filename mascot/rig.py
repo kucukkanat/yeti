@@ -44,17 +44,29 @@ def hop(t0,height):
     air=2*math.sqrt(2*height/G9)*FPS
     def f(t): s=(t-t0)/FPS; return max(0.,math.sqrt(2*G9*height)*s-.5*G9*s*s) if 0<=t-t0<=air else 0.
     return f,air
-# relaxed standing pose: left arm hangs, both arms slightly away from the body
-REST=dict(uarmL=(0,62,0),farmL=(-58,0,8),handL=(-28,0,0),uarmR=(0,-3,0))
-UP=dict(uarmL=(0,0,0),farmL=(0,0,0),handL=(0,0,0))
-def mix(a,b,k): return {j:tuple(np.array(a.get(j,(0,0,0)))*(1-k)+np.array(b.get(j,(0,0,0)))*k) for j in set(a)|set(b)}
+# Arm poses: where the upper arm (u) and forearm (f) point, and how the hand (h) is turned, relative to the chest.
+def arm(uL,fL,hL,uR,fR,hR): return dict(L=(uL,fL,hL),R=(uR,fR,hR))
+_d=lambda b:tuple((T[b]-H[b])/np.linalg.norm(T[b]-H[b]))
+UPL=(_d('uarmL'),_d('farmL'),(0,0,0)); DNR=(_d('uarmR'),_d('farmR'),(0,0,0))
+REST=arm((.60,-.06,-.80),(.10,-.36,-.93),(88,0,-6),*DNR)
+UP=arm(*UPL,*DNR)
+CHEER=arm((.62,-.12,.74),(.10,-.10,1),(-6,0,0),(-.62,-.12,.74),(-.10,-.10,1),(0,172,0))
+JOLT=arm((.93,-.2,.05),(.30,-.36,.88),(0,0,14),(-.93,-.2,.05),(-.30,-.36,.88),(0,158,-14))
+SHRUG=arm((.66,-.10,-.62),(.80,-.50,.22),(48,0,-52),(-.66,-.10,-.62),(-.80,-.50,.22),(-20,104,0))
+DOZE=arm((.54,-.08,-.84),(-.04,-.40,-.92),(92,0,-4),(-.56,-.08,-.82),(.04,-.34,-.94),(0,0,0))
+HANG=arm((.42,-.05,.90),(.02,-.06,1),(0,0,0),(-.42,-.05,.90),(-.02,-.06,1),(0,176,0))
+def mix(a,b,k):
+    o={}
+    for s in 'LR':
+        u=[unit(np.array(a[s][i],float)*(1-k)+np.array(b[s][i],float)*k) for i in(0,1)]; o[s]=(u[0],u[1],np.array(a[s][2],float)*(1-k)+np.array(b[s][2],float)*k)
+    return o
 def sinp(t,n,amp=1,ph=0): return amp*math.sin(2*math.pi*(t/n+ph))
 def blinkat(*fs): return lambda t:max([0]+[max(0,1-abs(t-f)/2.2) for f in fs])
 def clips():
     C={}
     # breathing with weight drifting from foot to foot; loops exactly
     n=72
-    def idle(t): b=sinp(t,n/2); return dict(squash=1+.012*b,dx=sinp(t,n,.022),lean=sinp(t,n,1.1,-.05),head=(1.2*sinp(t,n/2,1,-.12),sinp(t,n,2.2,-.12),sinp(t,n,2.5,-.2)),arms=mix(REST,dict(uarmL=(0,62-1.6*b,0),farmL=(-58,0,8),handL=(-28,0,0),uarmR=(0,-3+1.6*b,0)),1),lid=blinkat(20,24.5,58)(t),look=.35*track([(0,0),(28,0),(33,1),(48,1),(53,0),(72,0)])(t))
+    def idle(t): b=sinp(t,n/2); return dict(squash=1+.012*b,dx=sinp(t,n,.022),lean=sinp(t,n,1.1,-.05),head=(1.2*sinp(t,n/2,1,-.12),sinp(t,n,2.2,-.12),sinp(t,n,2.5,-.2)),arms=mix(REST,UP,.018*b),lid=blinkat(20,24.5,58)(t),look=.35*track([(0,0),(28,0),(33,1),(48,1),(53,0),(72,0)])(t))
     C['idle']=(n,True,idle)
     # thumbs up: dip, swing up in an arc, overshoot, settle, hold with a proud nod
     n=54; a=track([(0,0),(5,-.12),(13,1.13),(17,.95),(21,1.02),(26,1),(42,1),(52,0),(54,0)]); q=track([(0,1),(5,.93),(12,1.05),(16,.985),(20,1.005),(24,1),(54,1)]); hd=track([(0,0),(5,5),(12,-7),(18,2),(26,0),(30,5),(34,-1),(54,0)])
@@ -64,22 +76,22 @@ def clips():
     q2=track([(0,1),(4,1.02),(t0-2.2,.80),(t0+1,1.13),(t0+air*.5,1.0),(L-1,1.07),(L+2.2,.80),(L+7,1.06),(L+11,.975),(L+16,1.008),(L+21,1),(n,1)])
     ar=track([(0,0),(t0-2,-.45),(t0+4,1.15),(L-1,1.0),(L+3,.35),(L+8,.75),(L+13,.0),(n,0)]); hx=track([(0,0),(t0-2,12),(t0+3,-12),(L,-4),(L+3,14),(L+8,-5),(L+14,1),(n,0)])
     f2,air2=hop(L+5,.05)
-    CH=dict(uarmL=(0,-38,0),farmL=(-20,0,0),handL=(0,0,0),uarmR=(0,112,0),farmR=(0,14,0))
+    CH=CHEER
     C['celebrate']=(n,False,lambda t:dict(z=f(t),squash=q2(t),head=(hx(t-1.2),0,0),arms=mix(REST,CH,ar(t)),feet=track([(t0,0),(t0+air*.45,1),(L-1,.15),(L,0)])(t),lid=.9*track([(t0+1,0),(t0+4,1),(L-2,1),(L+4,1),(L+9,0)])(t),mouth='open' if t0-1<t<L+12 else 'smile',puff=.25*track([(t0,0),(L-2,1),(L+6,0)])(t)))
     # startled: a small involuntary hop, fur stands up, slow relief
     f3,air3=hop(3,.13); L3=3+air3; n=44; q3=track([(0,1),(2,.94),(5,1.12),(L3,1.04),(L3+3,.9),(L3+7,1.03),(L3+12,1),(28,1),(34,1.03),(41,.985),(44,1)]); sp=track([(0,0),(3,.2),(6,1),(24,.85),(36,0),(44,0)])
-    ST=dict(uarmL=(0,40,0),farmL=(-20,0,0),handL=(0,0,0),uarmR=(0,30,0),farmR=(-40,0,0))
+    ST=JOLT
     C['startled']=(n,False,lambda t:dict(z=f3(t),squash=q3(t),head=(-9*sp(t-1),0,0),bend=-4*sp(t),arms=mix(REST,ST,sp(t)),wide=sp(t),puff=sp(t),lid=blinkat(29,33)(t),mouth='o' if sp(t)>.4 else 'smile'))
     # sleep: slow breath, head sinks and catches itself slightly; loops
     n=96
-    C['sleep']=(n,True,lambda t:dict(squash=.965+.02*sinp(t,n/2),bend=5+.8*sinp(t,n/2),head=(19+2.2*sinp(t,n/2,1,-.12)+3*track([(0,0),(60,0),(76,1),(82,-.4),(88,.1),(96,0)])(t),4+sinp(t,n,1.5),0),arms=mix(REST,dict(uarmL=(0,66,0),farmL=(-66,0,8),handL=(-24,0,0),uarmR=(0,-6,0)),1),lid=1,mouth='flat'))
+    C['sleep']=(n,True,lambda t:dict(squash=.965+.02*sinp(t,n/2),bend=5+.8*sinp(t,n/2),head=(19+2.2*sinp(t,n/2,1,-.12)+3*track([(0,0),(60,0),(76,1),(82,-.4),(88,.1),(96,0)])(t),4+sinp(t,n,1.5),0),arms=mix(DOZE,REST,.05*sinp(t,n/2)),lid=1,mouth='flat'))
     # puzzled: for empty screens. Tilts, looks around, shrugs
     n=72; tl=track([(0,0),(4,-.2),(12,1.1),(16,1),(34,1),(42,-1.1),(46,-1),(60,-1),(70,0),(72,0)]); sh=track([(0,0),(46,0),(49,-.15),(54,1.1),(57,.95),(62,1),(70,0),(72,0)])
-    SH=dict(uarmL=(0,34,0),farmL=(-52,0,40),handL=(-10,0,30),uarmR=(0,22,0),farmR=(-62,0,-30))
+    SH=SHRUG
     C['puzzled']=(n,False,lambda t:dict(squash=1+.03*sh(t)-.012*abs(tl(t)),lean=1.6*tl(t-2),head=(3,13*tl(t),-12*tl(t-1)),look=.9*tl(t+2),arms=mix(REST,SH,sh(t)),lid=blinkat(9,38,66)(t),mouth='flat' if 6<t<66 else 'smile'))
     # pull: scrubbed by the finger during pull to refresh, 0 = rest, last = fully stretched
     n=20
-    C['pull']=(n,False,lambda t:(lambda k:dict(squash=1+.26*k,head=(-13*k,0,0),arms=mix(REST,dict(uarmL=(0,-46,0),farmL=(-6,0,0),handL=(0,0,0),uarmR=(0,150,0)),k),wide=.7*k,mouth='o' if k>.45 else 'smile',feet=0))((t/(n-1))**.85))
+    C['pull']=(n,False,lambda t:(lambda k:dict(squash=1+.26*k,head=(-13*k,0,0),arms=mix(REST,HANG,k),wide=.7*k,mouth='o' if k>.45 else 'smile',feet=0))((t/(n-1))**.85))
     return C
 # ------------------------------------------------------------------ pose to bone matrices
 def solve(p):
@@ -92,10 +104,13 @@ def solve(p):
     D['chest']=D['spine']@about(H['chest'],rot(y=p.get('lean',0)*.5,x=p.get('bend',0)*.6))
     hx,hy,hz=p.get('head',(0,0,0)); un=scl(1/w**.7,1/w**.7,1/q**.7)   # the head keeps most of its shape
     D['head']=D['chest']@about(H['head'],rot(hx,hy,hz)@un)
-    A=p['arms']
+    A=p['arms']; C=D['chest'][:3,:3]; C=C@np.diag(1/np.linalg.norm(C,axis=0))   # chest turn without its squash
+    def turn(b,to): m=np.eye(4); m[:3,:3]=C@np.array(Vector(T[b]-H[b]).rotation_difference(Vector(to)).to_matrix()); return m
     for s in 'RL':
-        a=D['chest']@about(H['uarm'+s],rot(*A.get('uarm'+s,(0,0,0)))@scl(1/w**.6,1/w**.6,1/q**.6)); D['uarm'+s]=a
-        D['farm'+s]=a@about(H['farm'+s],rot(*A.get('farm'+s,(0,0,0)))); D['hand'+s]=D['farm'+s]@about(H['hand'+s],rot(*A.get('hand'+s,(0,0,0))))
+        u,f,h=A[s]; at=(D['chest']@np.r_[H['uarm'+s],1])[:3]
+        a=D['uarm'+s]=tr(at)@turn('uarm'+s,u)@tr(-H['uarm'+s]); at=(a@np.r_[H['farm'+s],1])[:3]
+        a=D['farm'+s]=tr(at)@turn('farm'+s,f)@tr(-H['farm'+s]); at=(a@np.r_[H['hand'+s],1])[:3]
+        m=np.eye(4); m[:3,:3]=C@rot(*h)[:3,:3]; D['hand'+s]=tr(at)@m@tr(-H['hand'+s])
         hip=(D['hips']@np.r_[H['leg'+s],1])[:3]; ank=(D['foot'+s]@np.r_[T['leg'+s],1])[:3]; D['leg'+s]=stretch(H['leg'+s],T['leg'+s],hip,ank)
     return D
 # ------------------------------------------------------------------ skinning
@@ -114,7 +129,7 @@ def skin(P,W,M): return np.einsum('nb,bij,nj->ni',W,M[:,:3,:3],P)+W@M[:,:3,3]
 class Yeti:
     def __init__(s):
         s.parts=[]; s.face=[]
-        for o in [o for o in bpy.data.objects if o.type=='MESH' and o.name!='snow']:
+        for o in [o for o in bpy.data.objects if o.type=='MESH' and not o.name.startswith(('snow','Plane'))]:
             n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); v=v.reshape(-1,3).astype(float); M=np.array(o.matrix_world); v=v@M[:3,:3].T+M[:3,3]
             o.parent=None; o.matrix_world=Matrix.Identity(4); o.data.vertices.foreach_set('co',v.astype('f').ravel()); k=o.name.split('.')[0]
             if k in('eye','gl'): s.face.append((o,v,k)); continue
@@ -126,7 +141,7 @@ class Yeti:
         # one spring per lock of fur
         for g in s.hair:
             c=g['clump']; k=c.max()+1; cnt=np.maximum(np.bincount(c,minlength=k),1); av=lambda a:np.stack([np.bincount(c,a[:,j],k) for j in range(a.shape[1])],1)/cnt[:,None]
-            g['k']=k; g['tip']=av(g['X'][:,-1]); g['Wt']=av(g['W']); g['len']=np.maximum(np.linalg.norm(av(g['X'][:,-1]-g['X'][:,0]),axis=1),.03); g['w0']=2*math.pi*np.random.default_rng(3).uniform(2.6,3.8,k)*np.sqrt(.2/g['len'])
+            g['k']=k; g['tip']=av(g['X'][:,-1]); g['Wt']=av(g['W']); g['len']=np.maximum(np.linalg.norm(av(g['X'][:,-1]-g['X'][:,0]),axis=1),.03); g['w0']=2*math.pi*np.random.default_rng(3).uniform(3.1,4.4,k)*(1.25 if g['src']=='head' else 1)*np.sqrt(.2/g['len'])
         s.reset()
     def mouths(s):
         def m(name,pts,r): 
@@ -137,7 +152,7 @@ class Yeti:
         bpy.context.view_layer.update()
         def oval(name,x,z,sx,sz):
             o=feature(name,x,z,sx,sz); bpy.context.view_layer.update(); n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); M=np.array(o.matrix_world); v=v.reshape(-1,3)@M[:3,:3].T+M[:3,3]; o.matrix_world=Matrix.Identity(4); o.rotation_euler=(0,0,0); o.location=(0,0,0); return [(o,v.astype(float))]
-        s.m['o']=oval('mo',0,-.085,.024,.03); s.m['open']=oval('mop',0,-.085,.058,.04)
+        s.m['o']=oval('mo',0,-.085,.024,.03); s.m['open']=oval('mop',0,-.088,.082,.047)
     def reset(s):
         for g in s.hair: g['p']=None
         s.scarf=None
@@ -151,7 +166,7 @@ class Yeti:
             h=dt/sub
             for i in range(sub):
                 tgt=g['old']+(goal-g['old'])*((i+1)/sub); a=g['w0'][:,None]**2*(tgt-g['p'])-2*.32*g['w0'][:,None]*g['v']; g['v']+=a*h; g['p']+=g['v']*h
-            g['old']=goal; off=g['p']-goal; l=np.linalg.norm(off,axis=1,keepdims=True); mx=.75*g['len'][:,None]; g['off']=off*np.where(l>mx,mx/np.maximum(l,1e-9),1)
+            g['old']=goal; off=g['p']-goal; l=np.linalg.norm(off,axis=1,keepdims=True); mx=(.12 if g['obj'].name.startswith('f_ank') else .34 if g['src']=='head' else .6)*g['len'][:,None]; g['off']=off*np.where(l>mx,mx/np.maximum(l,1e-9),1)
         # scarf end: a hanging chain pushed out by the belly
         c=D['chest']; rest=np.array([[.2,-.56,1.34],[.23,-.62,1.14],[.25,-.62,.95],[.265,-.6,.76],[.27,-.59,.56]]); goal=rest@c[:3,:3].T+c[:3,3]
         if s.scarf is None: s.scarf=goal.copy(); s.sv=np.zeros_like(goal); s.sold=goal[0].copy()
@@ -208,7 +223,7 @@ def armature(name,n,fn):
     bpy.ops.object.mode_set(mode='OBJECT'); return o
 if __name__=='__main__':
     C=clips(); name=env('CLIP','idle'); n,loop,fn=C[name]; stage(); y=Yeti(); sc=bpy.context.scene; sc.render.fps=FPS
-    cam=sc.camera; cam.data.lens=env('LENS',84); T0=Vector((.02,0,env('AIMZ',1.28))); cam.rotation_euler=(T0-cam.location).to_track_quat('-Z','Y').to_euler()
+    cam=sc.camera; cam.data.lens=env('LENS',97); T0=Vector((.02,0,env('AIMZ',1.47))); cam.rotation_euler=(T0-cam.location).to_track_quat('-Z','Y').to_euler()
     out=env('OUT','out/'+name); os.makedirs(out,exist_ok=True); fr=[int(x) for x in os.environ['FRAMES'].split(',')] if 'FRAMES' in os.environ else range(n)
     for i in range(-(2*n if loop else 24),0): y.pose(fn(i%n if loop else 0),write=False)   # let the physics settle first
     if os.environ.get('SAVE'): armature(name,n,fn); y.pose(fn(0)); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.environ['SAVE']),compress=True); sys.exit()
