@@ -62,6 +62,7 @@ def paint(o,fn):
     n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); v=v.reshape(-1,3); rgb=np.asarray(fn(v[:,0],v[:,1],v[:,2]),'f')
     a=o.data.color_attributes.new('Col','FLOAT_COLOR','POINT'); a.data.foreach_set('color',np.c_[rgb,np.ones(n)].astype('f').ravel())
 def unit(v): return v/np.maximum(np.linalg.norm(v,axis=-1,keepdims=True),1e-9)
+GROOMS=[]  # every groom, so the rig can move the strands
 def groom(name,o,m,count=60000,length=.3,comb=(0,0,-1),lift=.45,gravity=.25,clump=.7,clump_n=900,mask=None,noise=.05,radius=.0035,tip=.15,points=9,seed=0,avoid=None,clump_tip=1.6):
     """Real hair curves on mesh o (world space). length: number or fn(P)->(N,). comb: vector or fn(P,N)->(N,3) desired lay direction (projected to the surface).
     lift 0..1: how much roots stand out from the skin. gravity bends towards -Z. clump 0..1 pulls tips to lock centres; clump_n = number of locks. mask fn(P)->bool or 0..1 density keep.
@@ -100,7 +101,7 @@ def groom(name,o,m,count=60000,length=.3,comb=(0,0,-1),lift=.45,gravity=.25,clum
                 if d<.008: F[i]=np.array(h[0]+h[1]*.01)
         X[:,1:]=F.reshape(k,points-1,3)
     c=bpy.data.hair_curves.new(name); c.add_curves([points]*k); c.attributes['position'].data.foreach_set('vector',X.astype('f').ravel()); r=c.attributes.get('radius') or c.attributes.new('radius','FLOAT','POINT'); r.data.foreach_set('value',np.tile(radius*(1-(1-tip)*t**1.5),k).astype('f')); c.materials.append(m)
-    return link(bpy.data.objects.new(name,c))
+    h=link(bpy.data.objects.new(name,c)); GROOMS.append(dict(obj=h,X=X.copy(),clump=ci,src=o.name)); return h
 def studio(target=(0,0,1.08),dist=9.5,yaw=-14,height=2.0,lens=98,size=500,samples=40,key=360,threads=2):
     """Camera, soft key from upper left, cool fill, rim, sky, shadow catcher. yaw in degrees turns the camera around the character."""
     sc=bpy.context.scene; T=Vector(target); a=math.radians(yaw); f=Matrix.Rotation(a,3,'Z')
