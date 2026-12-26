@@ -9,8 +9,8 @@ def leather(m,base):
     add=n.new('ShaderNodeMath'); add.operation='ADD'; bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.16; bp.inputs['Distance'].default_value=.006
     for q in (a,v): nt.links.new(tc.outputs['Object'],q.inputs['Vector'])
     nt.links.new(a.outputs[0],add.inputs[0]); nt.links.new(v.outputs['Distance'],add.inputs[1]); nt.links.new(add.outputs[0],bp.inputs['Height']); nt.links.new(bp.outputs[0],b.inputs['Normal'])
-    g=n.new('ShaderNodeNewGeometry'); r=n.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position=.43; r.color_ramp.elements[1].position=.56
-    c=np.array(lin(base)); r.color_ramp.elements[0].color=(*(c[:3]*[.22,.24,.34]),1); r.color_ramp.elements[1].color=(*(c[:3]*1.12),1); e=r.color_ramp.elements.new(.495); e.color=tuple(c)
+    g=n.new('ShaderNodeNewGeometry'); r=n.new('ShaderNodeValToRGB'); r.color_ramp.elements[0].position=.45; r.color_ramp.elements[1].position=.56
+    c=np.array(lin(base)); r.color_ramp.elements[0].color=(*(c[:3]*[.22,.24,.34]),1); r.color_ramp.elements[1].color=(*(c[:3]*1.12),1); e=r.color_ramp.elements.new(.492); e.color=tuple(c)
     nt.links.new(g.outputs['Pointiness'],r.inputs[0]); nt.links.new(r.outputs[0],b.inputs['Base Color'])
 leather(SK,'#667894'); UND=mat('under','#FBF7FA',rough=.95,sss=0); DK=mat('dark','#171A2B',rough=.25,sss=0,coat=.4)
 SC=mat('scarf','#B03A14',rough=.85,sss=0,sheen=.35)
@@ -48,27 +48,15 @@ def carve(o,curves,depth,width,front=lambda p:p[:,1]<9):
     D*=front(w); v-=nn*(D*depth)[:,None]; me.vertices.foreach_set('co',v.ravel()); me.update()
 def smooth(o,it,f=.5):
     m=o.modifiers.new('sm','SMOOTH'); m.iterations=it; m.factor=f; n=o.name; q=to_mesh(o); return q
-# relaxed fist on the left: broad back of the hand, three curled fingers, a fat thumb resting against them
-hr=merge('handR',[ball('p',(-.915,-.19,.41),(.185,.14,.17)),ball('k',(-.92,-.235,.34),(.18,.125,.12)),
-  tube('f1',[(-1.01,-.2,.38),(-1.045,-.27,.295),(-1.025,-.235,.235)],[.08,.082,.07]),tube('f2',[(-.915,-.21,.38),(-.926,-.295,.28),(-.913,-.25,.215)],[.086,.09,.078]),tube('f3',[(-.825,-.21,.38),(-.808,-.29,.295),(-.805,-.25,.235)],[.084,.086,.072]),
-  tube('t',[(-.8,-.19,.47),(-.735,-.25,.42),(-.715,-.29,.345),(-.735,-.3,.3)],[.095,.094,.092,.076])],SK,voxel=.0105,smooth=7)
-carve(hr,[[(-.985,.17,1),(-.982,.24,1),(-1.0,.33,.0)],[(-.868,.16,1),(-.868,.25,1),(-.893,.37,0)],[(-.765,.225,1),(-.772,.29,1),(-.805,.36,.75),(-.83,.43,0)]],.017,.012,lambda p:p[:,1]<-.17)
-# thumbs up: a solid block of a fist, three thick fingers folded across it, thumb rising from behind
+import clay
+def form(name,f,at,lo,hi,step=.0065,m=SK,size=1.):
+    v,t=clay.mesh(f,lo,hi,step); v=v*size; w=np.stack([v[:,0],-v[:,1],v[:,2]],1)+np.array(at); me=bpy.data.meshes.new(name); me.from_pydata(w.tolist(),[],t.tolist()); me.update(); me.validate()
+    for p in me.polygons: p.use_smooth=True
+    o=link(bpy.data.objects.new(name,me)); o.data.materials.append(m); k=o.modifiers.new('s','SMOOTH'); k.iterations=2; k.factor=.5; return to_mesh(o)
+hr=form('handR',clay.relaxed(),(-.915,-.2,.355),(-.24,-.2,-.24),(.3,.26,.28),size=1.06)
 X,Y,Z=.88,-.45,1.2
-hl=merge('handL',[ball('b',(X+.045,Y+.0,Z),(.13,.135,.215)),ball('b2',(X+.03,Y+.0,Z-.06),(.13,.13,.15)),ball('w',(X+.03,Y+.11,Z-.13),(.12,.12,.13))]+
-  [tube('f',[(X+.1,Y-.045,Z+dz),(X-.0,Y-.095,Z+dz+.004),(X-.09+dx,Y-.07,Z+dz),(X-.075+dx,Y+.03,Z+dz)],[r,r*1.04,r,r*.9]) for dz,dx,r in((.112,0,.083),(-.002,-.012,.083),(-.114,.014,.08))]+
-  [tube('t',[(X+.055,Y+.05,Z+.12),(X+.075,Y+.02,Z+.215),(X+.03,Y-.01,Z+.29),(X-.012,Y-.005,Z+.36)],[.105,.08,.104,.088])],SK,voxel=.0105,smooth=6)
-carve(hl,[[(X-.2,Z+.054,1),(X-.08,Z+.056,1),(X+.0,Z+.06,.8),(X+.065,Z+.064,0)],[(X-.2,Z-.06,1),(X-.08,Z-.058,1),(X+.0,Z-.054,.8),(X+.065,Z-.05,0)]],.015,.011,lambda p:p[:,1]<Y+.02)
-carve(hl,[[(X-.07,Z+.2,.7),(X+.03,Z+.205,1),(X+.12,Z+.17,.3)]],.010,.012,lambda p:p[:,1]<Y+.02)      # where the thumb tucks behind
-carve(hl,[[(X-.02,Z+.3,0),(X+.02,Z+.297,.5),(X+.07,Z+.305,0)]],.008,.01,lambda p:p[:,1]<Y)          # faint thumb joint
-# feet: a heavy dome with three toes, the inner one largest
-def foot(s):
-    cx=s*.45; o=merge('foot',[ball('d',(cx,-.12,.075),(.262,.32,.185)),ball('h',(cx,.02,.1),(.2,.2,.15)),
-      ball('t1',(cx+s*.185,-.25,.075),(.105,.165,.13)),ball('t2',(cx+s*.022,-.31,.082),(.128,.17,.148)),ball('t3',(cx-s*.158,-.265,.082),(.138,.175,.143))],SK,voxel=.0115,smooth=9)
-    f=lambda p:np.clip((-.02-p[:,1])/.12,0,1)
-    carve(o,[[(cx+s*.125,-.06,1),(cx+s*.12,.08,1),(cx+s*.09,.17,.75),(cx+s*.05,.225,0)],[(cx-s*.075,-.06,1),(cx-s*.07,.09,1),(cx-s*.05,.18,.75),(cx-s*.015,.235,0)]],.03,.0115,f)
-    me=o.data; v=np.empty(len(me.vertices)*3,'f'); me.vertices.foreach_get('co',v); v=v.reshape(-1,3); z=v[:,2]; v[:,2]=np.where(z<.02,.02+(z-.02)*.12,z); me.vertices.foreach_set('co',v.ravel()); me.update(); return o   # weight flattens the sole
-feet=[foot(-1),foot(1)]
+hl=form('handL',clay.thumbs_up(),(X,Y,Z),(-.2,-.2,-.26),(.24,.2,.47),size=1.1)
+feet=[form('foot',clay.foot(s),(s*.45*-1,-.1,0),(-.32,-.36,-.03),(.32,.4,.3),size=1.1) for s in (1,-1)]
 # ---- ears
 for s in(-1,1): e=ball('ear',hp(s*.53,.0,-.03),(.075,.06,.115),SK)
 # ---- face: eyes and smile laid on the head surface
