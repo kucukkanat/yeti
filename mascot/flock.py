@@ -11,10 +11,10 @@ def recolor(fur,skin,scarf):
     n=HM.node_tree.nodes; c=np.array(lin(fur)); [x for x in n if x.type=='BSDF_HAIR_PRINCIPLED'][0].inputs['Color'].default_value=tuple(c)
     [x for x in n if x.type=='BSDF_DIFFUSE'][0].inputs[0].default_value=tuple(c*[.95,.94,.95,1]); [x for x in n if x.type=='EMISSION'][0].inputs[0].default_value=tuple(c)
     UND.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=tuple(c)
-    r=[x for x in SK.node_tree.nodes if x.type=='VALTORGB'][0].color_ramp.elements; k=np.array(lin(skin))
+    r=[x for x in SK.node_tree.nodes if x.type=='VALTORGB'][0].color_ramp.elements; k=np.array(lin(skin)); lum=k[:3]@[.21,.72,.07]; g=max(0,.30-lum)*1.5; k[:3]=k[:3]*(1+1.6*g)+g*.42   # dark faces swallow the eyes at 40 px
     r[0].color=(*(k[:3]*[.22,.24,.34]),1); r[1].color=tuple(k); r[2].color=(*np.minimum(k[:3]*1.12,1),1)
     m=[x for x in SC.node_tree.nodes if x.type=='MIX'][0]; w=np.array(lin(scarf)); m.inputs[6].default_value=(*(w[:3]*.5),1); m.inputs[7].default_value=(*np.minimum(w[:3]*1.15,1),1)
-stage(); cam=bpy.context.scene.camera; cam.data.lens=218; at=Vector((-.03,0,1.79)); cam.rotation_euler=(at-cam.location).to_track_quat('-Z','Y').to_euler()
+stage(); cam=bpy.context.scene.camera; cam.data.lens=250; at=Vector((-.035,0,1.83)); cam.rotation_euler=(at-cam.location).to_track_quat('-Z','Y').to_euler()
 for o in list(bpy.data.objects):   # only the bust
     if o.name.startswith(('hand','foot','sc3','fr','Plane','f_ank','f_wri')): o.hide_render=True
 out=env('OUT','out/flock'); os.makedirs(out,exist_ok=True); only=os.environ.get('ONLY')
