@@ -1,6 +1,6 @@
 # Yeti
 
-A nostr client that feels like a native phone app: short notes from the people you follow, newest first. It is a static web app that can be added to the Home Screen. There is no server of our own.
+A nostr client that feels like a native phone app: short notes from the people you follow, newest first. It is a static web app that can be added to the Home Screen. Its only server of our own is optional and sends notifications (`server/`).
 
 ## Run
 
@@ -33,6 +33,7 @@ src/ui         components, looks, motion
 src/nostr      relays, storage, accounts, signing, private messages
 src/lib        small helpers
 tests          unit, e2e, mock relay
+server         push notifications, with an admin page
 mascot         the yeti: model, rig, animation, baking
 ```
 
@@ -48,7 +49,7 @@ Every push to `main` runs the unit tests, builds, and publishes `dist/` to GitHu
 
 ## Not here yet
 
-- Push notifications are on hold. Activity works while the app is open.
+- Notifications for private messages, and for new followers.
 - Zaps.
 - Comments on articles. They can be read, liked, reposted, saved and shared.
 - Private entries in the saved list. Those written by other apps are kept but not shown.

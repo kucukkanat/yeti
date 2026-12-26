@@ -2,7 +2,7 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
-    paths-ignore: ['mascot/**', '**.md']
+    paths-ignore: ['mascot/**', 'server/**', '**.md']
   workflow_dispatch:
 permissions:
   contents: read

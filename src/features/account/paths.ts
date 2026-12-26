@@ -4,5 +4,6 @@ export const paths = {
   startName: '/start/name',
   signerApp: '/sign-in/signer',
   advanced: '/settings/advanced',
+  notifications: '/settings/notifications',
   install: '/install',
 } as const;

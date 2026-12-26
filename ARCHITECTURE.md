@@ -233,7 +233,7 @@ Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not 
 - **Articles** (`src/lib/markdown.ts`, `src/features/library/`): Markdown becomes data, then React elements. Never markup, and in linear time.
 - **Files in private messages** (`src/features/messages/files.ts`): encrypted before upload. Only a short list of picture and video types is shown; anything else is a download without its type, because a page opened from a `blob:` address would run as part of this app. Files of strangers load only after accepting.
 - **Search** (`src/features/discover/search.ts`): this device first, then `SEARCH_RELAYS` (NIP-50). Relays that ignore the question are filtered out by matching again. Account keys typed into search are never sent.
-- **No backend.** `server/` is a parked draft of a helper for push notifications and link previews. Nothing in the app uses it, and it is not part of the build.
+- **Notifications** (`server/`, `src/features/account/push.ts`, end of `src/sw.ts`): the only backend, and optional. The app offers them unless `VITE_PUSH_SERVER` is empty, as it is in mock mode. `server/README.md` says how it works and how to deploy it. Its files run in Node without a build, so only types that can be erased.
 
 ## Hosting
 

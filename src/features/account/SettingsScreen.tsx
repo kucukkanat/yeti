@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { APP_NAME } from '@/config';
+import { APP_NAME, PUSH_SERVER } from '@/config';
 import { links, nav } from '@/app';
 import { client, useAccount, useSession, useProfile, type Account } from '@/nostr';
 import { ActionSheet, Avatar, Footnote, Group, Heading, Icon, Name, Row, Screen, setPref, Switch, toastError, usePrefs, type FeedMode } from '@/ui';
@@ -111,6 +111,7 @@ export default function SettingsScreen() {
       </Group>
       <Heading>App</Heading>
       <Group>
+        {PUSH_SERVER && <Row to={paths.notifications} start={<Icon name="bell" />} title="Notifications" sub="Replies, mentions, likes" />}
         <Row to={links.connections} start={<Icon name="connections" />} title="Connections" sub="Where your notes are kept" />
         {useful && <Row to={paths.install} start={<Icon name="phone" />} title="Add to Home Screen" sub={`Open ${APP_NAME} like any other app`} />}
         <Row to={links.muted} start={<Icon name="mute" />} title="Muted" sub="People, words, topics, conversations" />

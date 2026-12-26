@@ -20,6 +20,7 @@ export default defineFeature({
     { path: '/you/backup', screen: lazyScreen(() => import('./BackupScreen')), tab: 'me', label: 'Backup' },
     { path: '/settings', screen: lazyScreen(() => import('./SettingsScreen')), tab: 'me', label: 'Settings' },
     { path: '/settings/connections', screen: lazyScreen(() => import('./ConnectionsScreen')), tab: 'me', label: 'Connections' },
+    { path: paths.notifications, screen: lazyScreen(() => import('./NotificationsScreen')), tab: 'me', label: 'Notifications' },
     { path: paths.advanced, screen: lazyScreen(() => import('./AdvancedScreen')), tab: 'me', label: 'Advanced' },
     { path: paths.install, screen: lazyScreen(() => import('./InstallScreen')), presentation: 'sheet', size: 'auto', tab: 'me', label: 'Add to Home Screen' },
   ],

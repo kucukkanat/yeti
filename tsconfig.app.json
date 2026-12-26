@@ -4,6 +4,6 @@
     "jsx": "react-jsx", "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["vite/client", "node"],
     "tsBuildInfoFile": "./node_modules/.cache/app.tsbuildinfo"
   },
-  "include": ["src", "tests/unit", "tests/mock-relay"],
+  "include": ["src", "tests/unit", "tests/mock-relay", "server"],
   "exclude": ["src/sw.ts"]
 }
