@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { client } from '@/nostr';
-import { Button, Pressable, toastError } from '@/ui';
+import { Button, Icon, Pressable, toastError } from '@/ui';
 import { haptic, move } from '@/ui/motion';
 import css from './account.module.css';
-import { Foot, HoldButton } from './parts.tsx';
+import { copy, Foot, HoldButton } from './parts.tsx';
 import { quiz } from './words.ts';
 
 /** The key as 24 words to write down. It counts as a backup once a few of them have been found again on the paper. */
 export function WordsBackup({ onDone }: { onDone(): void }) {
   const [words, setWords] = useState<string[]>();
+  const [unlocked, setUnlocked] = useState(false);
   const [asked, setAsked] = useState<ReturnType<typeof quiz>>();
   if (!words)
     return (
@@ -46,6 +47,19 @@ export function WordsBackup({ onDone }: { onDone(): void }) {
         >
           I wrote them down
         </Button>
+        {unlocked ? (
+          <>
+            <p className={css['quiet']}>Other apps can read what you copy. Paste it into a password manager, then copy something else.</p>
+            <Button wide look="soft" onClick={() => void copy(words.join(' '), 'Words copied')}>
+              <Icon name="copy" size={20} />
+              Copy the words
+            </Button>
+          </>
+        ) : (
+          <HoldButton again="Press again to unlock copying" onDone={() => setUnlocked(true)}>
+            Hold to unlock copying
+          </HoldButton>
+        )}
       </Foot>
     </>
   );

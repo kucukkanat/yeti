@@ -179,6 +179,26 @@ test('account: 24 words on paper bring the same account back', async ({ open, sh
   check(words.length === 24 && words.every((w) => /^[a-z]{3,8}$/.test(w)), `24 words (${words.length})`);
   await settle(page);
   await shot(page, 'account-words');
+  // Copying takes a decision of its own: a tap does not unlock it.
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (t: string) => void ((window as any).copied = t);
+  });
+  const lock = page.getByRole('button', { name: 'Hold to unlock copying' });
+  await lock.scrollIntoViewIfNeeded();
+  await lock.tap();
+  await page.waitForTimeout(300);
+  check((await page.getByRole('button', { name: 'Copy the words' }).count()) === 0, 'still locked after a tap');
+  const at = await lock.boundingBox();
+  await t.down(at.x + 60, at.y + 20);
+  await page.getByRole('button', { name: 'Copy the words' }).waitFor();
+  await t.up();
+  await page.waitForTimeout(300);
+  check((await page.evaluate(() => (window as any).copied)) === undefined, 'letting go does not copy');
+  await page.getByRole('button', { name: 'Copy the words' }).tap();
+  await page.getByText('Words copied').waitFor();
+  check((await page.evaluate(() => (window as any).copied)) === words.join(' '), 'all of them, in order');
+  await page.getByRole('button', { name: 'Copy the words' }).scrollIntoViewIfNeeded();
+  await shot(page, 'account-words-copy');
   await page.getByRole('button', { name: 'I wrote them down' }).tap();
   for (let i = 0; i < 3; i++) {
     await page.getByText(`${i + 1} of 3`).waitFor();
