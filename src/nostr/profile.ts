@@ -1,4 +1,4 @@
-import { shortNpub } from './entities.ts';
+import { nameless } from './entities.ts';
 import type { NostrEvent } from './types.ts';
 
 export interface Profile {
@@ -45,7 +45,7 @@ export function parseProfile(pubkey: string, event: NostrEvent | undefined): Pro
     let b = blanks.get(pubkey);
     if (!b) {
       if (blanks.size > 5000) blanks.clear();
-      blanks.set(pubkey, (b = { pubkey, name: shortNpub(pubkey), named: false, about: '' }));
+      blanks.set(pubkey, (b = { pubkey, name: nameless(pubkey), named: false, about: '' }));
     }
     return b;
   }
@@ -56,7 +56,7 @@ export function parseProfile(pubkey: string, event: NostrEvent | undefined): Pro
     const p: unknown = JSON.parse(event.content);
     if (p && typeof p === 'object') raw = p as Record<string, unknown>;
   } catch {
-    // Unreadable profile: show the short id.
+    // Unreadable profile: they stay nameless.
   }
   // Custom emoji in names would need pictures; without them only their codes are left.
   const codes = new Set(event.tags.flatMap((t) => (t[0] === 'emoji' && t[1] ? [t[1]] : [])));
@@ -68,7 +68,7 @@ export function parseProfile(pubkey: string, event: NostrEvent | undefined): Pro
   const website = safeUrl(raw['website']);
   const profile: Profile = {
     pubkey,
-    name: name || shortNpub(pubkey),
+    name: name || nameless(pubkey),
     named: !!name,
     about: typeof raw['about'] === 'string' ? raw['about'].slice(0, 2000).trim() : '',
     ...(picture ? { picture } : {}),

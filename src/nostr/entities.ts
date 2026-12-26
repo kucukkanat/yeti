@@ -38,7 +38,9 @@ export const nevent = (id: string, relays: string[] = [], author?: string) =>
   nip19.neventEncode({ id, relays: relays.slice(0, 2), ...(author ? { author } : {}) });
 export const naddr = (kind: number, pubkey: string, identifier: string, relays: string[] = []) =>
   nip19.naddrEncode({ kind, pubkey, identifier, relays: relays.slice(0, 2) });
-/** npub1abc…wxyz for Advanced screens and nameless people. */
+/** What people without a name are called. No codes on the everyday screens: only the last four letters tell them apart. */
+export const nameless = (pubkey: string) => `Yeti ${npub(pubkey).slice(-4)}`;
+/** npub1abc…wxyz for Advanced screens. */
 export const shortNpub = (pubkey: string) => {
   const n = npub(pubkey);
   return `${n.slice(0, 9)}…${n.slice(-4)}`;

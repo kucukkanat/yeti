@@ -179,6 +179,11 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
   // Keyboard and screen reader focus follows the screen in, and returns to where it came from as it leaves.
   const exiting = !!entry.exiting;
   const before = useRef<HTMLElement | null>(null);
+  // At once, not when the browser gets to it: the next key is not meant for a field that is leaving.
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (exiting && active instanceof HTMLElement && el.current?.contains(active)) active.blur();
+  }, [exiting]);
   useEffect(() => {
     if (exiting) {
       if (before.current?.isConnected) before.current.focus({ preventScroll: true });

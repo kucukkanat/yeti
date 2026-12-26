@@ -18,6 +18,13 @@
   overflow: hidden;
   pointer-events: none;
 }
+.cheer[data-sky] {
+  top: 0;
+  bottom: auto;
+  height: 340px;
+  padding: calc(var(--safe-top) + 84px) 0 0;
+  align-items: start;
+}
 .cheer > * {
   pointer-events: auto;
   width: fit-content;
