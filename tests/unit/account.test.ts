@@ -1,11 +1,13 @@
 import { npubEncode, nsecEncode } from 'nostr-tools/nip19';
 import { encrypt } from 'nostr-tools/nip49';
 import { describe, expect, it } from 'vitest';
-import { backupFile, backupFileName, findBackup, passwordProblem, suggestPassword } from '@/features/account/backup';
+import { backupFile, backupFileName, findBackup, passwordProblem } from '@/features/account/backup';
 import { applyChanges, parseConnections } from '@/features/account/connections';
 import { classify } from '@/features/account/credentials';
 import { squareOf } from '@/features/account/photo';
+import { DOES, LOOKS, suggestPhrase, tidyPhrase, WHAT, WHO } from '@/features/account/phrase';
 import { platformOf } from '@/features/account/platform';
+import { inGroups, pdf } from '@/features/account/paper';
 import { isAddress, nameFields, rawProfile, webAddress } from '@/features/account/profile-fields';
 import { qr } from '@/features/account/qr';
 import { shouldRemind } from '@/features/account/service';
@@ -32,6 +34,20 @@ describe('signing in', () => {
     expect(classify(backupFile('Sam', encrypted))).toEqual({ type: 'backup', encrypted });
     expect(findBackup('nothing here')).toBeNull();
   });
+  it('takes a backup from paper: as a link, and typed in groups', () => {
+    expect(findBackup(`https://a.example/yeti/sign-in#${encrypted}`)).toBe(encrypted);
+    const lines = inGroups(encrypted);
+    expect(lines[0]).toMatch(/^(\S{4} ){8}\S{4}$/);
+    expect(classify(`${lines.join('\n').toUpperCase()}\nand some notes`)).toEqual({ type: 'backup', encrypted });
+    expect(findBackup(lines.slice(0, -1).join(' '))).toBeNull();
+  });
+  it('tells a slip of the pen from a wrong password', async () => {
+    const client = makeClient([]);
+    const slip = encrypted.slice(0, 50) + (encrypted[50] === 'q' ? 'p' : 'q') + encrypted.slice(51);
+    await expect(client.session.importBackup(slip, 'pw')).rejects.toThrow('letter');
+    await expect(client.session.importBackup(encrypted, 'wrong')).rejects.toThrow('password');
+    expect(await client.session.importBackup(encrypted, 'pw')).toBe(p.pk);
+  });
 });
 
 describe('backup', () => {
@@ -39,19 +55,33 @@ describe('backup', () => {
     expect(backupFileName('Zoë / ../Ünal')).toMatch(/^yeti-backup-zoe-unal\.txt$/);
     expect(backupFileName('🙂')).toBe('yeti-backup-account.txt');
   });
+  it('makes a page whose table says where everything is', async () => {
+    const text = new TextDecoder('latin1').decode(await new Response(pdf(new Uint8Array([255, 216, 0, 10]), 2, 3)).arrayBuffer());
+    const table = Number(/startxref\n(\d+)/.exec(text)![1]);
+    expect(text.slice(table, table + 4)).toBe('xref');
+    const at = [...text.slice(table).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+    expect(at.map((n) => text.slice(n, n + 7))).toEqual([1, 2, 3, 4, 5].map((n) => `${n} 0 obj`));
+  });
   it('checks passwords', () => {
     expect(passwordProblem('short', 'short').password).toContain('10');
     expect(passwordProblem('aaaaaaaaaaaa', 'aaaaaaaaaaaa').password).toContain('guess');
     expect(passwordProblem('correct horse', 'correct hrose').repeat).toBeTruthy();
     expect(passwordProblem('correct horse', 'correct horse')).toEqual({});
   });
-  it('suggests passwords that pass and differ', () => {
-    const all = Array.from({ length: 50 }, suggestPassword);
-    expect(new Set(all).size).toBe(50);
-    for (const s of all) {
-      expect(s).toMatch(/^([a-z]{4}-){4}[a-z]{4}$/);
-      expect(passwordProblem(s, s)).toEqual({});
+  it('suggests phrases that can be pictured, and cannot be guessed', () => {
+    for (const list of [LOOKS, WHO, DOES, WHAT]) {
+      expect(new Set(list).size).toBe(list.length);
+      for (const w of list) expect(w).toMatch(/^[a-z]{2,13}$/);
     }
+    expect(3 * Math.log2(LOOKS.length) + Math.log2(WHO.length * DOES.length) + 2 * Math.log2(WHAT.length)).toBeGreaterThan(53);
+    const all = Array.from({ length: 200 }, suggestPhrase);
+    expect(new Set(all).size).toBe(200);
+    for (const s of all) {
+      expect(s).toMatch(/^([a-z]+ ){5}and [a-z]+ [a-z]+$/);
+      expect(passwordProblem(s, s)).toEqual({});
+      expect(tidyPhrase(s)).toBe(s);
+    }
+    expect(tidyPhrase(' Brave otter  paints yellow kettles and tiny ladders. ')).toBe('brave otter paints yellow kettles and tiny ladders');
   });
   it('asks once there is something to lose, then less and less', () => {
     const now = 100 * DAY;

@@ -45,6 +45,8 @@ export class Nav {
   private index = 0;
   private root = 0;
   private n = 0;
+  /** What followed the # in the address the app was opened with. Whoever uses it empties it, once on screen: React may start a screen more than once. */
+  fragment = '';
   private sheets = new Map<string, { node: ReactNode; label: string }>();
   private reselect = new Map<TabId, Set<() => void>>();
   private after: (() => void)[] = [];
@@ -58,6 +60,8 @@ export class Nav {
   /** Reads the address bar. Call once before the first render. */
   start(cfg: NavConfig) {
     this.cfg = cfg;
+    // Taken out of the address bar and the history right away: a backup on paper opens the app with itself in here.
+    this.fragment = location.hash.slice(1);
     const saved = history.state as Saved | null;
     if (saved?.v === 1) {
       this.index = saved.i;

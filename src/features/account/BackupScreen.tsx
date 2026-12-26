@@ -4,8 +4,9 @@ import { client, npub, useAccount, useProfile, type Account } from '@/nostr';
 import { Button, EmptyState, Icon, Screen, Spinner, TextField, toast, toastError } from '@/ui';
 import { burst, haptic, move } from '@/ui/motion';
 import css from './account.module.css';
-import { backupFile, backupFileName, passwordProblem, suggestPassword } from './backup.ts';
+import { backupFile, backupFileName, passwordProblem } from './backup.ts';
 import { copy, Yeti } from './parts.tsx';
+import { suggestPhrase } from './phrase.ts';
 
 export default function BackupScreen() {
   const account = useAccount();
@@ -49,6 +50,7 @@ function Local({ account }: { account: Account }) {
 function Password({ account, onDone }: { account: Account; onDone(encrypted: string): void }) {
   const [password, setPassword] = useState('');
   const [repeat, setRepeat] = useState('');
+  const [phrase, setPhrase] = useState('');
   const [show, setShow] = useState(false);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -78,7 +80,7 @@ function Password({ account, onDone }: { account: Account; onDone(encrypted: str
       </p>
       {/* Lets password managers file it under the right account. */}
       <input type="text" autoComplete="username" value={npub(account.pubkey)} readOnly hidden />
-      <TextField label="Choose a password" type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} error={problem.password ?? null} hint="Write it down. Nobody can reset it, not even us." />
+      <TextField label="Choose a password" type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={password} onChange={(e) => setPassword(e.target.value)} error={problem.password ?? null} hint="A sentence you can picture is easy to remember. Nobody can reset it, not even us." />
       <TextField label="Type it again" type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={repeat} onChange={(e) => setRepeat(e.target.value)} error={problem.repeat ?? null} />
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <Button look="soft" onClick={() => setShow(!show)} aria-pressed={show}>
@@ -88,16 +90,23 @@ function Password({ account, onDone }: { account: Account; onDone(encrypted: str
         <Button
           look="soft"
           onClick={() => {
-            const s = suggestPassword();
+            const s = suggestPhrase();
+            setPhrase(s);
             setPassword(s);
             setRepeat(s);
             setShow(true);
             haptic();
           }}
         >
-          Suggest one
+          {phrase ? 'Another phrase' : 'Suggest a phrase'}
         </Button>
       </div>
+      {phrase && password === phrase && (
+        <div className={css['card']} aria-live="polite">
+          <p className={css['phrase']}>{phrase}</p>
+          <p className={css['quiet']}>Picture it. All seven words count, and “and” too.</p>
+        </div>
+      )}
       <Button wide type="submit" disabled={busy || !password}>
         {busy ? 'Encrypting' : 'Make backup'}
       </Button>
@@ -108,13 +117,21 @@ function Password({ account, onDone }: { account: Account; onDone(encrypted: str
 
 function Save({ name, encrypted, onSaved }: { name: string; encrypted: string; onSaved(): void }) {
   const [kept, setKept] = useState(false);
+  // Drawn ahead of time: phones open the share sheet only straight from the tap.
+  const [paper, setPaper] = useState<File>();
+  useEffect(() => {
+    let on = true;
+    void import('./paper.ts')
+      .then((m) => m.paperBackup(name, encrypted))
+      .then((b) => on && setPaper(new File([b], backupFileName(name, 'pdf'), { type: b.type })), toastError);
+    return () => void (on = false);
+  }, [name, encrypted]);
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (card.current) void move(card.current).set({ y: 40, opacity: 0 }).to({ y: 0, opacity: 1 }, { spring: 'heavy' });
   }, []);
-  const save = async () => {
-    const file = new File([backupFile(name, encrypted)], backupFileName(name), { type: 'text/plain' });
-    // The share sheet is how a phone app reaches Files, a password manager or another device.
+  const save = async (file: File) => {
+    // The share sheet is how a phone app reaches Files, a password manager, another device or a printer.
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title: file.name });
@@ -131,16 +148,20 @@ function Save({ name, encrypted, onSaved }: { name: string; encrypted: string; o
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    toast('Saved to your downloads');
+    toast(file === paper ? 'Saved to your downloads. Print it from there.' : 'Saved to your downloads');
     setKept(true);
   };
   return (
     <div ref={card} className={css['stack']}>
-      <p className={css['lead']}>Your backup is ready. Keep it somewhere that is not only this phone: a cloud drive, a password manager or an email to yourself.</p>
+      <p className={css['lead']}>Your backup is ready. Keep it somewhere that is not only this phone: a cloud drive, a password manager, or on paper in a drawer.</p>
       <p className={css['quiet']}>It is encrypted. Without your password it is useless to anyone who finds it.</p>
-      <Button wide look={kept ? 'soft' : 'primary'} onClick={() => void save()}>
+      <Button wide look={kept ? 'soft' : 'primary'} onClick={() => void save(new File([backupFile(name, encrypted)], backupFileName(name), { type: 'text/plain' }))}>
         <Icon name="download" size={22} />
         Save the file
+      </Button>
+      <Button wide look="soft" disabled={!paper} onClick={() => paper && void save(paper)}>
+        <Icon name="article" size={22} />
+        Print on paper
       </Button>
       <Button look="soft" onClick={() => void copy(encrypted, 'Backup copied').then((ok) => ok && setKept(true))}>
         <Icon name="copy" size={20} />

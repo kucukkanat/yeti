@@ -1,3 +1,4 @@
+import { intact } from './bech32.ts';
 import { createStore } from '../lib/store.ts';
 import { crypt } from './crypto/index.ts';
 import { localSigner } from './signers/local.ts';
@@ -174,6 +175,7 @@ export class Session {
   }
   async importBackup(ncryptsec: string, password: string): Promise<string> {
     if (!/^\s*ncryptsec1/i.test(ncryptsec)) throw new Error('That is not a backup. It should start with ncryptsec1.');
+    if (!intact(ncryptsec.trim().toLowerCase())) throw new Error('There is a letter wrong or missing in this backup. Compare it with the original.');
     const pubkey = await crypt.importEncrypted(ncryptsec, password).catch(() => {
       throw new Error('That password does not open this backup. Check it and try again.');
     });

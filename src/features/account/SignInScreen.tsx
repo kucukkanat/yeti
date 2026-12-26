@@ -6,9 +6,13 @@ import { Button, Group, Icon, Row, Screen, Spinner, TextField, toast } from '@/u
 import { haptic, move } from '@/ui/motion';
 import css from './account.module.css';
 import type { Connected } from '@/nostr/signers/nip46';
+import { findBackup } from './backup.ts';
 import { classify, PROBLEM } from './credentials.ts';
+import { copy } from './parts.tsx';
 import { paths } from './paths.ts';
+import { tidyPhrase } from './phrase.ts';
 import { pickFile } from './photo.ts';
+import { installed, platform } from './platform.ts';
 
 /** Forgets the session key of an earlier connection to the same account. */
 export async function addRemote(c: Connected) {
@@ -19,7 +23,8 @@ export async function addRemote(c: Connected) {
 
 /** One field takes whatever someone has: an account key, a backup or a signer link. */
 export default function SignInScreen() {
-  const [text, setText] = useState('');
+  const [linked] = useState(() => findBackup(nav.fragment));
+  const [text, setText] = useState(linked ?? '');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,6 +33,7 @@ export default function SignInScreen() {
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
+    nav.fragment = '';
     return () => void (alive.current = false);
   }, []);
   const c = classify(text);
@@ -60,7 +66,14 @@ export default function SignInScreen() {
       return;
     }
     if (c.type === 'key') void run(() => client.session.importSecret(text));
-    if (c.type === 'backup') void run(() => client.session.importBackup(c.encrypted, password));
+    if (c.type === 'backup') {
+      const { encrypted } = c;
+      const tidy = tidyPhrase(password);
+      void run(() => client.session.importBackup(encrypted, password).catch((e: unknown) => {
+        if (tidy === password) throw e;
+        return client.session.importBackup(encrypted, tidy);
+      }));
+    }
     if (c.type === 'bunker')
       void run(async () => {
         const { connectBunker } = await import('@/nostr/signers/nip46');
@@ -116,6 +129,15 @@ export default function SignInScreen() {
         </div>
         {isBackup && (
           <TextField label="Password of the backup" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        )}
+        {/* The camera opens Safari, which shares nothing with the app on the Home Screen. */}
+        {linked && isBackup && platform() === 'ios' && !installed() && (
+          <div className={css['card']}>
+            <p>Is Yeti on your Home Screen? Copy the backup, then sign in there and paste it.</p>
+            <Button look="soft" onClick={() => void copy(c.encrypted, 'Backup copied')}>
+              Copy the backup
+            </Button>
+          </div>
         )}
         <Button wide type="submit" disabled={busy || c.type === 'empty' || (isBackup && !password)}>
           {!busy ? 'Sign in' : isBackup ? 'Opening the backup' : c.type === 'bunker' ? 'Waiting for your signer' : 'Signing in'}

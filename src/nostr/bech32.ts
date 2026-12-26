@@ -51,6 +51,9 @@ function decode(s: string): { prefix: string; bytes: number[] } | null {
   return bytes && { prefix, bytes };
 }
 
+/** Whether every letter is as it was written: what comes from paper may have a slip in it. */
+export const intact = (s: string) => !!decode(s);
+
 const hex = (b: ArrayLike<number>) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
 function unhex(s: string): number[] {
   if (!/^([0-9a-f]{2})*$/i.test(s)) throw new Error('Not an id.');

@@ -196,6 +196,11 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.phrase {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.25;
+}
 .warn {
   display: flex;
   align-items: center;

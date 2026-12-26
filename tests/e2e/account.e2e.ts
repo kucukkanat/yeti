@@ -99,8 +99,11 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   await page.getByRole('button', { name: 'Make backup' }).click();
   await page.getByText('Use at least 10 characters').waitFor();
   await shot(page, 'account-backup-error');
-  await page.getByLabel('Choose a password').fill('correct horse battery');
-  await page.getByLabel('Type it again').fill('correct horse battery');
+  await page.getByRole('button', { name: 'Suggest a phrase' }).click();
+  const phrase = await page.getByLabel('Choose a password').inputValue();
+  check(/^([a-z]+ ){5}and [a-z]+ [a-z]+$/.test(phrase) && (await page.getByText(phrase, { exact: true }).isVisible()), `a phrase, shown in full (${phrase})`);
+  await settle(page);
+  await shot(page, 'account-backup-phrase');
   await page.getByRole('button', { name: 'Make backup' }).click();
   await page.getByText('Your backup is ready').waitFor({ timeout: 30000 });
   check(await page.getByRole('button', { name: 'It is stored safely' }).isDisabled(), 'cannot claim it before saving');
@@ -110,7 +113,10 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   const file = await d.path();
   check(d.suggestedFilename() === 'yeti-backup-robin.txt', d.suggestedFilename());
   const text = readFileSync(file, 'utf8');
-  check(text.includes('ncryptsec1') && !text.includes('correct horse'), 'encrypted text, no password');
+  check(text.includes('ncryptsec1') && !text.includes(phrase), 'encrypted text, no password');
+  const [p] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Print on paper' }).click()]);
+  const paper = readFileSync(await p.path());
+  check(p.suggestedFilename() === 'yeti-backup-robin.pdf' && paper.toString('latin1', 0, 5) === '%PDF-' && paper.length > 50000 && paper.length < 2_000_000, `a page to print (${p.suggestedFilename()}, ${paper.length})`);
   await page.getByRole('button', { name: 'It is stored safely' }).click();
   await heading(page, 'You are backed up').waitFor();
   await settle(page);
@@ -138,11 +144,24 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   await page.getByText('That password does not open this backup').waitFor({ timeout: 30000 });
   await settle(page);
   await shot(page, 'account-signin-backup');
-  await page.getByLabel('Password of the backup').fill('correct horse battery');
+  await page.getByLabel('Password of the backup').fill(phrase);
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
   await page.getByRole('button', { name: 'You', exact: true }).click({ timeout: 30000 });
   await heading(page, 'Robin').waitFor();
   check((await page.getByText('Back up your account').count()) === 0, 'counts as backed up');
+
+  // From paper: the code is a link with the backup behind the #.
+  const encrypted = /ncryptsec1\w+/.exec(text)![0];
+  const other = await open({ path: `/sign-in#${encrypted}` });
+  check((await other.getByLabel('Account key, backup or signer link').inputValue()) === encrypted, 'filled in');
+  check(!(await other.evaluate(() => location.href + JSON.stringify(history.state))).includes('ncryptsec'), 'nothing stays in the address or the history');
+  await settle(other);
+  await shot(other, 'account-signin-paper');
+  // As someone may remember it.
+  await other.getByLabel('Password of the backup').fill(`${phrase[0]!.toUpperCase()}${phrase.slice(1)}.`);
+  await other.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  await other.getByRole('button', { name: 'You', exact: true }).click({ timeout: 30000 });
+  await heading(other, 'Robin').waitFor();
 });
 
 test('account: sign in with a key, and the wrong things', async ({ open }) => {
