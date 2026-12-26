@@ -190,7 +190,7 @@ export default function ComposeScreen() {
             <span className={css['to']}>Your reply to {name}</span>
           </div>
         )}
-        <div ref={paper} className={css['paper']}>
+        <div ref={paper} className={css['paper']} data-attached={pictures.length || quoteId ? '' : undefined}>
           {me && <Avatar pubkey={me} size={40} />}
           <div className={css['write']}>
             <div className={css['mirror']} aria-hidden="true" data-size={count > 220 ? 'small' : undefined}>

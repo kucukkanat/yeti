@@ -61,6 +61,7 @@ export class Timeline {
   private awaiting = new Map<string, () => void>();
   private started = false;
   private run = 0;
+  private request = 0;
   private closeLive?: () => void;
   private unwatch?: () => void;
   private users = 0;
@@ -153,10 +154,13 @@ export class Timeline {
 
   private open(run: number) {
     this.closeLive?.();
+    this.partial = undefined;
+    const request = ++this.request;
     this.closeLive = this.client.live([{ ...this.options.filter, limit: this.pageSize }], {
       ...(this.options.hints ? { hints: this.options.hints } : {}),
       onready: (r) => {
-        if (run === this.run) this.firstPage(r);
+        // Signatures of an earlier request may still have been in line when it was replaced.
+        if (run === this.run && request === this.request) this.firstPage(r);
       },
     });
   }

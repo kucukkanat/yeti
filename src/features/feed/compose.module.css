@@ -36,6 +36,9 @@
   color: transparent;
   pointer-events: none;
 }
+.paper[data-attached] .mirror {
+  min-height: 48px;
+}
 .mirror mark {
   color: transparent;
   background: color-mix(in srgb, var(--link) 22%, transparent);

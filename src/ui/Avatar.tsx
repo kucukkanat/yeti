@@ -27,7 +27,7 @@ export const Avatar = memo(function Avatar({ pubkey, size = 46, perched = false 
         loading="lazy"
         decoding="async"
         draggable={false}
-        onError={src ? () => setBroken(src) : undefined}
+        onError={src ? () => setBroken(src) : (e) => (e.currentTarget.style.visibility = 'hidden')}
       />
     </span>
   );

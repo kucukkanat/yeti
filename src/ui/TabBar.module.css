@@ -57,6 +57,8 @@
   place-items: center;
   background: var(--compose);
   color: var(--on-compose);
+  /* It is as white as the cards it floats over. */
+  box-shadow: 0 6px 24px rgb(16 22 47 / 0.16);
 }
 :global([data-mode='perched']) .nav {
   padding: 0 16px max(18px, var(--safe-bottom));

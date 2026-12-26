@@ -88,6 +88,8 @@ export class NostrClient {
   private verifier = new Verifier();
   private checking = new Map<string, Promise<boolean>>();
   private asked = new Map<string, number>();
+  /** Relay lists being fetched right now. */
+  private listing = new Map<string, Promise<void>>();
   private timelines = new Map<string, Timeline>();
   private people: Batch;
   private events: Batch;
@@ -281,11 +283,17 @@ export class NostrClient {
   async ensureRelayLists(pubkeys: string[]): Promise<boolean> {
     const unknown = () => pubkeys.filter((p) => !this.store.replaceable(Kind.RelayList, p));
     for (let m = unknown(), i = 0; i < m.length; i += 40) await this.loadCached({ kinds: [Kind.RelayList], authors: m.slice(i, i + 40) });
+    // Someone else may be asking already; their answer counts too.
+    const underway = [...new Set(unknown().flatMap((p) => this.listing.get(p) ?? []))];
     const missing = unknown().filter((p) => this.due(`l:${p}`, 30 * 60000));
-    if (!missing.length) return false;
+    if (!missing.length) return (await Promise.all(underway)).length > 0;
     const relays = [...new Set([...this.router.indexers, ...this.router.defaults])];
-    for (let i = 0; i < missing.length; i += 300)
-      await this.fetch([{ kinds: [Kind.RelayList, Kind.Profile], authors: missing.slice(i, i + 300) }], { relays });
+    const job = (async () => {
+      for (let i = 0; i < missing.length; i += 300)
+        await this.fetch([{ kinds: [Kind.RelayList, Kind.Profile], authors: missing.slice(i, i + 300) }], { relays });
+    })().finally(() => missing.forEach((p) => this.listing.delete(p)));
+    missing.forEach((p) => this.listing.set(p, job));
+    await Promise.all([job, ...underway]);
     return true;
   }
   private async loadEvents(ids: string[]) {

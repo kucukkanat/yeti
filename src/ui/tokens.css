@@ -162,7 +162,7 @@
   --chip: transparent;
   --toast: #28282c;
   --on-toast: #ffffff;
-  --nav: rgb(250 250 252 / 0.82);
+  --nav: rgb(250 250 252 / 0.93);
   --nav-blob: #ffd9ca;
   --nav-on: #8f2604;
   --nav-off: #4a3730;
@@ -200,7 +200,7 @@
   --chip: transparent;
   --toast: #f6e9e5;
   --on-toast: #25100a;
-  --nav: rgb(52 35 47 / 0.86);
+  --nav: rgb(52 35 47 / 0.94);
   --nav-blob: #7a3018;
   --nav-on: #ffe1d5;
   --nav-off: #dccbc8;

@@ -249,7 +249,13 @@ test('feed: long lists page in and stay still while rows are measured', async ({
   await settled(page);
   const t = await touch(page);
   for (let i = 0; i < 14; i++) await t.drag([200, 700], [200, 180], { steps: 5, ms: 8 });
-  await page.waitForTimeout(700);
+  // The fling has to be over, or its last pixels are counted as a jump.
+  for (let last = -1, still = 0; still < 4; ) {
+    await page.waitForTimeout(100);
+    const y = await top(page);
+    still = y === last ? still + 1 : 0;
+    last = y;
+  }
   check((await top(page)) > 3000, 'scrolled far');
   // Back up by hand: every step moves the rows exactly as far as the finger.
   for (let i = 0; i < 12; i++) {

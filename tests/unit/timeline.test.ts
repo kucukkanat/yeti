@@ -101,6 +101,25 @@ describe('Timeline', () => {
     expect(t.state.get().newCount).toBe(0);
   });
 
+  it('does not settle on a first page that better addresses have replaced', async () => {
+    r = await relay();
+    const home = await relay({ latency: 250 });
+    later.push(() => void home.stop());
+    c = makeClient([r.url]);
+    const a = someone();
+    r.add(a.sign(10002, '', [['r', home.url, 'write']], now() - 500));
+    r.add(a.sign(1, 'old', [], now() - 400));
+    home.add(a.sign(1, 'old and new', [], now() - 100));
+    // Checking a signature takes a while on a phone; the answers of the first request are still in line.
+    const ingest = c.ingest.bind(c);
+    c.ingest = (e, url) => (e.content === 'old' ? new Promise((f) => setTimeout(f, 200)).then(() => ingest(e, url)) : ingest(e, url));
+    const t = open(c.timeline('f', { filter: { kinds: [1], authors: [a.pk] } }));
+    await until(() => t.state.get().status === 'ready');
+    await until(() => c.store.query({ kinds: [1] }).length === 2);
+    expect(t.state.get().newCount).toBe(0);
+    expect(texts(t)).toEqual(['old and new', 'old']);
+  });
+
   it('hides replies, merges reposts and drops muted people', async () => {
     r = await relay();
     c = makeClient([r.url]);
