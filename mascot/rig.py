@@ -199,7 +199,7 @@ class Yeti:
         for g in s.hair:
             X=g['X']; k=X.shape[1]; t=np.linspace(0,1,k); x=np.stack([skin(X[:,j],g['W'],M) for j in range(k)],1)
             if puff: # fur stands up: strands swing towards the skin normal, approximated by the direction from the bone axis
-                r=x[:,0]; n=unit(r-skin(np.stack([H[b] for b in B])[g['W'].argmax(1)]*0+s.axis(X[:,0],g['W']),g['W'],M)); ln=np.linalg.norm(x[:,-1]-r,axis=1)[:,None,None]; x=x+puff*.55*(ln*t[None,:,None]*n[:,None]-(x-r[:,None])*.75)
+                r=x[:,0]; n=unit(r-skin(np.stack([H[b] for b in B])[g['W'].argmax(1)]*0+s.axis(X[:,0],g['W']),g['W'],M)); ln=np.linalg.norm(x[:,-1]-r,axis=1)[:,None,None]; k_=np.where((X[:,0,0]>-.12)&(X[:,0,0]<.62)&(X[:,0,1]<-.1)&(X[:,0,2]>.45)&(X[:,0,2]<1.5),.06,1.)*(.38 if g['src']=='head' else 1); x=x+puff*.55*k_[:,None,None]*(ln*t[None,:,None]*n[:,None]-(x-r[:,None])*.75)
             x=x+g['off'][g['clump']][:,None]*(t**1.6)[None,:,None]
             g['obj'].data.attributes['position'].data.foreach_set('vector',x.astype('f').ravel()); g['obj'].data.update_tag()
         lid=float(np.clip(p.get('lid',0),0,1)); wide=p.get('wide',0.); look=p.get('look',0.)*.045
