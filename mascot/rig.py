@@ -152,7 +152,13 @@ class Yeti:
         bpy.context.view_layer.update()
         def oval(name,x,z,sx,sz):
             o=feature(name,x,z,sx,sz); bpy.context.view_layer.update(); n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); M=np.array(o.matrix_world); v=v.reshape(-1,3)@M[:3,:3].T+M[:3,3]; o.matrix_world=Matrix.Identity(4); o.rotation_euler=(0,0,0); o.location=(0,0,0); return [(o,v.astype(float))]
-        s.m['o']=oval('mo',0,-.085,.024,.03); s.m['open']=oval('mop',0,-.066,.075,.046)
+        s.m['o']=oval('mo',0,-.085,.024,.03); 
+        def moon(l,zc,k):   # flatten the top half: a laughing D shape
+            for o,v in l: q=(v-np.array(HC))@HRn; q[:,2]=np.where(q[:,2]>zc,zc+(q[:,2]-zc)*k,q[:,2]); v[:]=q@HRn.T+np.array(HC)
+            return l
+        s.m['open']=moon(oval('mop',0,-.036,.098,.098),-.036,.12); tg=oval('tongue',0,-.098,.055,.032); tm=mat('tongue','#E58A8F',rough=.4,sss=.1)
+        for o,v in tg: o.data.materials.clear(); o.data.materials.append(tm); v+=HRn@np.array([0,-.008,0])
+        s.m['open']+=tg
     def reset(s):
         for g in s.hair: g['p']=None
         s.scarf=None
