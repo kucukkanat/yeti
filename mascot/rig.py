@@ -152,7 +152,7 @@ class Yeti:
         bpy.context.view_layer.update()
         def oval(name,x,z,sx,sz):
             o=feature(name,x,z,sx,sz); bpy.context.view_layer.update(); n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); M=np.array(o.matrix_world); v=v.reshape(-1,3)@M[:3,:3].T+M[:3,3]; o.matrix_world=Matrix.Identity(4); o.rotation_euler=(0,0,0); o.location=(0,0,0); return [(o,v.astype(float))]
-        s.m['o']=oval('mo',0,-.085,.024,.03); s.m['open']=oval('mop',0,-.088,.082,.047)
+        s.m['o']=oval('mo',0,-.085,.024,.03); s.m['open']=oval('mop',0,-.066,.075,.046)
     def reset(s):
         for g in s.hair: g['p']=None
         s.scarf=None
@@ -166,7 +166,7 @@ class Yeti:
             h=dt/sub
             for i in range(sub):
                 tgt=g['old']+(goal-g['old'])*((i+1)/sub); a=g['w0'][:,None]**2*(tgt-g['p'])-2*.32*g['w0'][:,None]*g['v']; g['v']+=a*h; g['p']+=g['v']*h
-            g['old']=goal; off=g['p']-goal; l=np.linalg.norm(off,axis=1,keepdims=True); mx=(.12 if g['obj'].name.startswith('f_ank') else .34 if g['src']=='head' else .6)*g['len'][:,None]; g['off']=off*np.where(l>mx,mx/np.maximum(l,1e-9),1)
+            g['old']=goal; off=g['p']-goal; l=np.linalg.norm(off,axis=1,keepdims=True); mx=(.12 if g['obj'].name.startswith(('f_ank','f_wri')) else .22 if g['src']=='head' else .6)*g['len'][:,None]; g['off']=off*np.where(l>mx,mx/np.maximum(l,1e-9),1)
         # scarf end: a hanging chain pushed out by the belly
         c=D['chest']; rest=np.array([[.2,-.56,1.34],[.23,-.62,1.14],[.25,-.62,.95],[.265,-.6,.76],[.27,-.59,.56]]); goal=rest@c[:3,:3].T+c[:3,3]
         if s.scarf is None: s.scarf=goal.copy(); s.sv=np.zeros_like(goal); s.sold=goal[0].copy()
