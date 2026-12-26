@@ -2,12 +2,13 @@ import { mkdirSync } from 'node:fs';
 import webpush from 'web-push';
 import { serve } from './http.ts';
 import { Notifier } from './notifier.ts';
+import { SHORTEST } from './password.ts';
 import { Store } from './store.ts';
 
 const env = process.env;
 const adminPassword = env['ADMIN_PASSWORD'] ?? '';
-if (adminPassword.length < 12) {
-  console.error('Set ADMIN_PASSWORD to at least 12 characters.');
+if (adminPassword.length < SHORTEST) {
+  console.error(`Set ADMIN_PASSWORD to at least ${SHORTEST} characters.`);
   process.exit(1);
 }
 const dir = env['DATA_DIR'] ?? './data';

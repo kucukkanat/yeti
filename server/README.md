@@ -10,7 +10,7 @@ Needs [flyctl](https://fly.io/docs/flyctl/install/), signed in, and an organisat
 ./deploy.sh yeti-push          # app name, must be free on Fly.io; second argument: organisation
 ```
 
-The first run creates the app and a volume, and prints the admin password once. Run it again to deploy changes. The admin page is `https://<app>.fly.dev/`. To change the password: `fly secrets set ADMIN_PASSWORD=... -a <app>`.
+The first run creates the app and a volume, and prints the admin password once. Run it again to deploy changes. The admin page is `https://<app>.fly.dev/`. Change the password there. If you forget it, `fly secrets set ADMIN_PASSWORD=<a new one> -a <app>` takes over again.
 
 The app uses `https://yeti-push.fly.dev` (`PUSH_SERVER` in `src/config.ts`). Build with `VITE_PUSH_SERVER` for another address, or empty to leave notifications out.
 
@@ -18,7 +18,7 @@ Keep it at one machine: two would each send everything. The volume holds the key
 
 ## Admin page
 
-People and devices (test, remove), relay connections, recent results, who can register, limits, pause, and announcements to every device.
+People and devices (test, remove), relay connections, recent results, who can register, limits, pause, announcements to every device, and the password.
 
 ## Run locally
 

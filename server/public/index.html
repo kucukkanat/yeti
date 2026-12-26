@@ -80,6 +80,17 @@
               <button>Send to all devices</button>
             </form>
           </section>
+
+          <section>
+            <h2>Password</h2>
+            <form id="password">
+              <input type="text" name="username" autocomplete="username" value="admin" hidden />
+              <label>Current password <input name="current" type="password" autocomplete="current-password" required /></label>
+              <label>New password <small>at least 12 characters</small><input name="next" type="password" autocomplete="new-password" minlength="12" maxlength="200" required /></label>
+              <label>New password again <input name="again" type="password" autocomplete="new-password" required /></label>
+              <button>Change password</button>
+            </form>
+          </section>
         </div>
       </main>
     </div>

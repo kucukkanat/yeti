@@ -145,6 +145,13 @@ submit($('broadcast'), async () => {
   await refresh();
   toast(`Sent to ${r.sent}, failed for ${r.failed}`);
 });
+submit($('password'), async () => {
+  const f = $('password');
+  if (f.next.value !== f.again.value) throw new Error('The two new passwords are not the same.');
+  await call('password', { current: f.current.value, next: f.next.value });
+  f.reset();
+  toast('Password changed. Other devices are signed out.');
+});
 $('pause').onclick = async () => {
   try {
     await call('settings', { ...state.settings, paused: !state.settings.paused });

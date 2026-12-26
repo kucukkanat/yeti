@@ -5,6 +5,7 @@ import { decode, npubEncode } from 'nostr-tools/nip19';
 import type { NostrEvent } from 'nostr-tools/pure';
 import { nameOf, tagged } from './meaning.ts';
 import type { Notifier } from './notifier.ts';
+import { Password, SHORTEST } from './password.ts';
 import { relayUrl, valid } from './relays.ts';
 import { now, type Prefs, type Settings, type Store } from './store.ts';
 
@@ -71,6 +72,9 @@ class Limit {
   hit(who: string) {
     if (this.hits.size > 10000) this.hits.clear();
     this.hits.set(who, [...this.recent(who), now()]);
+  }
+  clear(who: string) {
+    this.hits.delete(who);
   }
   private recent = (who: string) => (this.hits.get(who) ?? []).filter((t) => t > now() - this.seconds);
 }
@@ -147,9 +151,10 @@ const SESSION = 7 * 86400;
 export function serve(o: Options): Server {
   const { store, notifier } = o;
   if (!store.get('session-key')) store.set('session-key', randomBytes(32).toString('hex'));
+  const secret = store.get<string>('session-key')!;
+  const password = new Password(store, o.adminPassword);
   // A new password ends every session.
-  const key = sha256(`${store.get<string>('session-key')!} ${o.adminPassword}`);
-  const sign = (until: string) => createHmac('sha256', key).update(until).digest('hex');
+  const sign = (until: string) => createHmac('sha256', sha256(`${secret} ${password.version}`)).update(until).digest('hex');
   const logins = new Limit(8, 900);
   const calls = new Limit(60, 600);
   const caller = (req: IncomingMessage) => (o.proxied && String(req.headers['fly-client-ip'] ?? '')) || (req.socket.remoteAddress ?? '');
@@ -159,6 +164,21 @@ export function serve(o: Options): Server {
     return !!until && !!mac && Number(until) > now() && timingSafeEqual(sha256(mac), sha256(sign(until)));
   };
   const cookie = (value: string, age: number) => `session=${value}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${o.proxied ? '; Secure' : ''}`;
+
+  const open = (res: ServerResponse) => {
+    const until = String(now() + SESSION);
+    res.setHeader('set-cookie', cookie(`${until}.${sign(until)}`, SESSION));
+  };
+  /** Wrong guesses count together, wherever they are made. */
+  async function confirm(req: IncomingMessage, input: unknown) {
+    const who = caller(req);
+    if (logins.full(who)) throw new Refusal(429, 'Too many attempts. Try again in 15 minutes.');
+    // Counted first, so that many guesses at once do not slip through.
+    logins.hit(who);
+    if (!(await password.matches(input))) return false;
+    logins.clear(who);
+    return true;
+  }
 
   /** Used by the app, from any site. Nothing here depends on cookies. */
   async function api(path: string, req: IncomingMessage): Promise<unknown> {
@@ -229,15 +249,8 @@ export function serve(o: Options): Server {
       if (!(req.headers['content-type'] ?? '').startsWith('application/json') || (origin && new URL(origin).host !== req.headers.host)) throw new Refusal(403, 'Not allowed.');
     }
     if (path === '/admin/login' && req.method === 'POST') {
-      const who = caller(req);
-      if (logins.full(who)) throw new Refusal(429, 'Too many attempts. Try again in 15 minutes.');
-      const { password } = parse(await readBody(req));
-      if (typeof password !== 'string' || !timingSafeEqual(sha256(password), sha256(o.adminPassword))) {
-        logins.hit(who);
-        throw new Refusal(401, 'Wrong password.');
-      }
-      const until = String(now() + SESSION);
-      res.setHeader('set-cookie', cookie(`${until}.${sign(until)}`, SESSION));
+      if (!(await confirm(req, parse(await readBody(req))['password']))) throw new Refusal(401, 'Wrong password.');
+      open(res);
       return { ok: true };
     }
     if (!isAdmin(req)) throw new Refusal(401, 'Sign in first.');
@@ -246,6 +259,15 @@ export function serve(o: Options): Server {
     const body = parse(await readBody(req));
     if (path === '/admin/logout') {
       res.setHeader('set-cookie', cookie('', 0));
+      return { ok: true };
+    }
+    if (path === '/admin/password') {
+      const next = body['next'];
+      if (typeof next !== 'string' || next.length < SHORTEST || next.length > 200) throw new Refusal(400, `The new password needs at least ${SHORTEST} characters.`);
+      // Not 401: the session itself is fine.
+      if (!(await confirm(req, body['current']))) throw new Refusal(403, 'The current password is wrong.');
+      await password.change(next);
+      open(res);
       return { ok: true };
     }
     if (path === '/admin/settings') {

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 import { isPushService, serve } from '../../server/http.ts';
 import { excerpt, type Message } from '../../server/meaning.ts';
 import { Notifier } from '../../server/notifier.ts';
+import { Password } from '../../server/password.ts';
 import { relayUrl } from '../../server/relays.ts';
 import { Store } from '../../server/store.ts';
 import type { MockRelay } from '../mock-relay/relay';
@@ -141,6 +142,26 @@ test('the admin page needs the password, and slows down guessing', async () => {
   expect(store.devices()).toHaveLength(0);
   for (let i = 0; i < 8; i++) await post('/admin/login', { password: 'wrong' });
   expect((await post('/admin/login', { password: PASSWORD })).status).toBe(429);
+});
+
+test('the password can be changed, which ends other sessions', async () => {
+  const [here, elsewhere] = [await signIn(), await signIn()];
+  const next = 'a much better password';
+  const state = (cookie: string) => fetch(`${url}/admin/state`, { headers: { cookie } });
+  expect((await post('/admin/password', { current: PASSWORD, next })).status).toBe(401);
+  expect((await post('/admin/password', { current: 'wrong', next }, here)).status).toBe(403);
+  expect((await post('/admin/password', { current: PASSWORD, next: 'short' }, here)).status).toBe(400);
+  expect((await state(elsewhere)).status).toBe(200);
+  const r = await post('/admin/password', { current: PASSWORD, next }, here);
+  expect(r.status).toBe(200);
+  expect((await state(r.headers.get('set-cookie')!.split(';')[0]!)).status).toBe(200);
+  expect((await state(elsewhere)).status).toBe(401);
+  expect((await post('/admin/login', { password: PASSWORD })).status).toBe(401);
+  expect((await post('/admin/login', { password: next })).status).toBe(200);
+  // After a restart it still holds, until another ADMIN_PASSWORD is set.
+  expect(await new Password(store, PASSWORD).matches(next)).toBe(true);
+  expect(await new Password(store, 'set again from outside').matches(next)).toBe(false);
+  expect(await new Password(store, 'set again from outside').matches('set again from outside')).toBe(true);
 });
 
 test('addresses from strangers lead only to relays and push services', () => {
