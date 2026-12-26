@@ -4,7 +4,7 @@ import { useStore } from '@/lib/store';
 import { nowSeconds } from '@/lib/time';
 import { client, Kind, loadPacks, useContacts, useListsReady, useMe, type Filter, type NostrEvent } from '@/nostr';
 import { useScreen } from '@/ui';
-import { askRelays, lookUpAddress, pickNotes, rankPeople, readQuery, warmUp, type Lookup, type Query } from './search.ts';
+import { askRelays, lookUpAddress, pickNotes, ranked, rankPeople, readQuery, warmUp, type Lookup, type Query } from './search.ts';
 import { choosePacks, countFriends, isEcho, matchTopics, suggestPeople, suggestTopics, type Pack, type Suggestion, type TopicIdea } from './suggest.ts';
 
 /** Reads the store now and after every change to it, without asking relays. */
@@ -93,6 +93,8 @@ export function useIdeas(): Ideas {
 const PACKS: Filter = { kinds: [Kind.FollowPack] };
 const NOBODY: ReadonlySet<string> = new Set();
 
+const NO_RANK = { rank: new Map<string, number>(), trusted: new Map<string, number>() };
+
 export interface Results {
   query: Query;
   people: string[];
@@ -112,7 +114,7 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
   const address = query.type === 'address' ? query.address : '';
   const contacts = useContacts();
   const follows = useMemo(() => new Set(contacts), [contacts]);
-  const [remote, setRemote] = useState<{ text: string; status: Results['status']; rank: ReadonlyMap<string, number> }>({ text: '', status: 'searching', rank: new Map() });
+  const [remote, setRemote] = useState<{ text: string; status: Results['status']; rank: ReadonlyMap<string, number>; trusted: ReadonlyMap<string, number> }>({ text: '', status: 'searching', rank: new Map(), trusted: new Map() });
   const [lookup, setLookup] = useState<{ address: string; result: Lookup }>();
   /** Bumps when something new may match. */
   const [version, setVersion] = useState(0);
@@ -124,12 +126,16 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
   useEffect(() => {
     if (text.length < 2) return;
     const rank = new Map<string, number>();
+    const trusted = new Map<string, number>();
     let run: ReturnType<typeof askRelays> | undefined;
     let tick: ReturnType<typeof setTimeout> | undefined;
     const wait = setTimeout(() => {
-      setRemote({ text, status: 'searching', rank });
-      run = askRelays(client, SEARCH_RELAYS, text, (e, at) => {
-        if (e.kind === Kind.Profile) rank.set(e.pubkey, Math.min(at, rank.get(e.pubkey) ?? Infinity));
+      setRemote({ text, status: 'searching', rank, trusted });
+      run = askRelays(client, SEARCH_RELAYS, text, (e, at, url) => {
+        if (e.kind === Kind.Profile) {
+          const list = ranked(url) ? trusted : rank;
+          list.set(e.pubkey, Math.min(at, list.get(e.pubkey) ?? Infinity));
+        }
         // Results trickle in; show them in a few steps rather than one by one.
         tick ??= setTimeout(() => {
           tick = undefined;
@@ -142,7 +148,7 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
         on = false;
         stop();
       };
-      void run.done.then(({ answered }) => on && setRemote({ text, status: answered ? 'done' : 'local', rank: new Map(rank) }));
+      void run.done.then(({ answered }) => on && setRemote({ text, status: answered ? 'done' : 'local', rank: new Map(rank), trusted: new Map(trusted) }));
     }, 260);
     return () => {
       clearTimeout(wait);
@@ -176,9 +182,9 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
     void [version, verdicts, muted];
     if (!text) return { people: [], notes: [] };
     const { isMuted, isHidden } = client.actions;
-    const rank = remote.text === text ? remote.rank : new Map<string, number>();
+    const { rank, trusted } = remote.text === text ? remote : NO_RANK;
     return {
-      people: rankPeople(client.store.query({ kinds: [Kind.Profile] }), text, { follows: followed, friends: ideas.friends, remote: rank, verdict: (p, a) => client.addresses.verdict(p, a) }).filter((p) => !isMuted(p)),
+      people: rankPeople(client.store.query({ kinds: [Kind.Profile] }), text, { follows: followed, friends: ideas.friends, remote: rank, trusted, verdict: (p, a) => client.addresses.verdict(p, a) }).filter((p) => !isMuted(p)),
       notes: text.length < 2 ? [] : pickNotes(client.store.query({ kinds: [Kind.Note] }), text, isHidden),
     };
   }, [text, version, verdicts, muted, remote, followed, ideas.friends]);

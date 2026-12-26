@@ -3,6 +3,22 @@ const writing = () => {
   return e instanceof HTMLElement && (e.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="file"], [type="button"])') || e.isContentEditable);
 };
 
+/** Scrolls the field someone writes in to where it can be seen, inside its own screen and never by moving the page. */
+function reveal(bottom: number) {
+  if (!writing()) return;
+  const field = document.activeElement as HTMLElement;
+  let box = field.parentElement;
+  while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+  if (!box) return;
+  const f = field.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  const low = f.bottom + 14 - Math.min(b.bottom, bottom);
+  // Room for the label above it. A field taller than the room shows its beginning.
+  const high = f.top - 34 - b.top;
+  if (low > 0) box.scrollTop += Math.min(low, Math.max(0, high));
+  else if (high < 0) box.scrollTop += high;
+}
+
 /**
  * Keeps --kb equal to what the on-screen keyboard covers of the app, so anything laid out against it
  * sits right on top. iOS also scrolls the page to reveal inputs; undo that, but only once there is room.
@@ -22,6 +38,7 @@ export function trackKeyboard() {
       last = kb;
       document.documentElement.style.setProperty('--kb', `${kb}px`);
       document.documentElement.toggleAttribute('data-keyboard', kb > 0);
+      if (kb) reveal(vv.height);
     }
     // Also once it has gone: iOS 26 can leave the page pushed up a little.
     // While someone writes and no keyboard could be measured, where iOS put the page is the better guess.
@@ -35,7 +52,11 @@ export function trackKeyboard() {
   };
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);
-  document.addEventListener('focusin', settle);
+  document.addEventListener('focusin', () => {
+    settle();
+    // From one field to the next the keyboard stays, so nothing else would tell.
+    if (last > 0) requestAnimationFrame(() => reveal(vv.height));
+  });
   document.addEventListener('focusout', settle);
   window.addEventListener('resize', settle);
   update();

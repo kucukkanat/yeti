@@ -1,3 +1,4 @@
+import { RANKED_SEARCH } from '@/config';
 import type { Filter, NostrClient, NostrEvent, Entity } from '@/nostr';
 import { isReply, Kind, parseContent, parseEntity, parseProfile } from '@/nostr';
 
@@ -97,18 +98,23 @@ export interface Signals {
   friends: ReadonlyMap<string, number>;
   /** Place in the answer of a search relay. */
   remote?: ReadonlyMap<string, number>;
+  /** Place in the answer of a relay that orders people by trust. */
+  trusted?: ReadonlyMap<string, number>;
   verdict?(pubkey: string, address: string | undefined): boolean | null | undefined;
 }
-export function rankPeople(events: Iterable<NostrEvent>, q: string, { follows, friends, remote = new Map(), verdict = () => undefined }: Signals): string[] {
+export function rankPeople(events: Iterable<NostrEvent>, q: string, { follows, friends, remote = new Map(), trusted = new Map(), verdict = () => undefined }: Signals): string[] {
   const out: { pubkey: string; score: number }[] = [];
   for (const e of events) {
     const own = scorePerson(e, q);
     const rank = remote.get(e.pubkey);
     if (!own) continue;
+    const place = trusted.get(e.pubkey);
+    // More than any name or address can add up to for a copy, less than someone you follow.
+    const trust = place === undefined ? 0 : Math.max(20, 160 - place * 12);
     // Someone you know, or someone people you know follow, is more likely meant than a namesake.
     const { address } = parseProfile(e.pubkey, e);
     const known = (follows.has(e.pubkey) ? 200 : 0) + Math.min(100, (friends.get(e.pubkey) ?? 0) * 12);
-    out.push({ pubkey: e.pubkey, score: own + known + scoreAddress(address, q, verdict(e.pubkey, address)) + (rank === undefined ? 0 : Math.max(0, 15 - rank)) });
+    out.push({ pubkey: e.pubkey, score: own + known + trust + scoreAddress(address, q, verdict(e.pubkey, address)) + (rank === undefined ? 0 : Math.max(0, 15 - rank)) });
   }
   return out.sort((a, b) => b.score - a.score || (a.pubkey < b.pubkey ? -1 : 1)).map((x) => x.pubkey);
 }
@@ -135,15 +141,16 @@ export async function warmUp(client: NostrClient): Promise<void> {
   await Promise.all([client.loadCached({ kinds: [Kind.Profile], limit: 1500 }), client.loadCached({ kinds: [Kind.Note], limit: 600 })]);
 }
 
+const bare = (url: string) => url.replace(/\/+$/, '');
+export const ranked = (url: string) => RANKED_SEARCH.some((r) => bare(r) === bare(url));
+
 /**
  * Asks search relays. Results go through the usual signature check into the store. Relays that do not
  * know NIP-50 ignore the question and send anything, which is why callers match the text again.
  */
-export function askRelays(client: NostrClient, relays: string[], q: string, on: (e: NostrEvent, position: number) => void): { done: Promise<{ answered: number }>; stop(): void } {
-  const filters: Filter[] = [
-    { kinds: [Kind.Profile], search: q, limit: 30 },
-    { kinds: [Kind.Note], search: q, limit: 40 },
-  ];
+export function askRelays(client: NostrClient, relays: string[], q: string, on: (e: NostrEvent, position: number, url: string) => void): { done: Promise<{ answered: number }>; stop(): void } {
+  const people: Filter = { kinds: [Kind.Profile], search: q, limit: 30 };
+  const notes: Filter = { kinds: [Kind.Note], search: q, limit: 40 };
   let stopped = false;
   let answered = 0;
   const jobs: Promise<unknown>[] = [];
@@ -151,14 +158,16 @@ export function askRelays(client: NostrClient, relays: string[], q: string, on: 
   let finish: (r: { answered: number }) => void;
   const done = new Promise<{ answered: number }>((r) => (finish = r));
   const sub = client.pool.subscribe(
-    relays.map((url) => ({ url, filters })),
+    // The ones that rank people only know people, and may refuse the whole question otherwise.
+    relays.map((url) => ({ url, filters: ranked(url) ? [people] : [people, notes] })),
     {
       onevent(e, url) {
-        const at = position.get(url) ?? 0;
-        position.set(url, at + 1);
+        const list = `${url} ${e.kind}`;
+        const at = position.get(list) ?? 0;
+        position.set(list, at + 1);
         // A relay that ignores the limit does not get to flood the phone.
         if (at > 200) return;
-        jobs.push(client.ingest(e, url).then((ok) => ok && !stopped && on(client.store.get(e.id) ?? e, at)));
+        jobs.push(client.ingest(e, url).then((ok) => ok && !stopped && on(client.store.get(e.id) ?? e, at, url)));
       },
       oneose: (_url, ok) => {
         if (ok) answered++;

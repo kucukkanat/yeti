@@ -1,6 +1,6 @@
 /** The on-screen keyboard as an iPhone Home Screen app sees it: innerHeight shrinks with it, the page itself does not. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { npubEncode } from 'nostr-tools/nip19';
+import { neventEncode, npubEncode } from 'nostr-tools/nip19';
 import { PEOPLE } from '../mock-relay/seed.ts';
 import { BASE, check, test, until } from './harness.ts';
 
@@ -88,3 +88,56 @@ test('keyboard: a late or missing report is made up for', async ({ open, world }
   await page.waitForTimeout(1200);
   check((await page.evaluate(() => (window as any).scrolls)) === before, 'the page is not pushed back over the field');
 });
+
+/** A folding iPhone, closed: 466 by 678, of which the keyboard leaves about 310. */
+for (const mode of ['deck', 'perched'] as const)
+  test(`keyboard: every field in the app can be seen while writing, ${mode}`, async ({ open, world, shot }) => {
+    const page = await open({ as: 'sam', mode });
+    await page.setViewportSize({ width: 466, height: 678 });
+    await page.waitForTimeout(1200);
+    await install(page);
+    const wrong: string[] = [];
+    let seen = 0;
+    const each = async (path: string, prepare?: () => Promise<unknown>) => {
+      await page.goto(BASE + path);
+      await page.waitForTimeout(900);
+      await prepare?.();
+      const fields = page.locator('textarea:visible, input:visible:not([type="file"], [readonly], [type="checkbox"])');
+      const n = await fields.count();
+      if (!n) wrong.push(`${path}: no field found`);
+      for (let i = 0; i < n; i++) {
+        const f = fields.nth(i);
+        if (await f.evaluate((e: HTMLElement) => !!e.closest('[inert]') || getComputedStyle(e.closest('main') ?? e).visibility === 'hidden')) continue;
+        seen++;
+        await page.evaluate(() => ((document.activeElement as HTMLElement | null)?.blur(), (window as any).keyboard(678)));
+        await page.waitForTimeout(150);
+        await f.evaluate((e: HTMLElement) => e.focus({ preventScroll: true }));
+        await page.evaluate(() => (window as any).keyboard(310));
+        await page.waitForTimeout(250);
+        const r = await f.boundingBox();
+        const name = await f.evaluate((e: HTMLInputElement) => e.getAttribute('aria-label') ?? e.labels?.[0]?.textContent ?? e.placeholder);
+        // Whatever is drawn on top must not be something else.
+        const top = await f.evaluate((e: HTMLElement) => {
+          const b = e.getBoundingClientRect();
+          const at = document.elementFromPoint(b.left + 30, b.top + Math.min(18, b.height / 2));
+          return !!at && (at === e || e.contains(at) || at.contains(e));
+        });
+        // The writing area of a new note is as tall as its sheet; its first lines count.
+        if (r.y < 0 || r.y + Math.min(r.height, 60) > 310 || !top) wrong.push(`${path} ${name}: ${Math.round(r.y)} to ${Math.round(r.y + r.height)}${top ? '' : ', covered'}`);
+        await shot(page, `field-${mode}-${path.split('?')[0]!.replace(/\W+/g, '-').slice(0, 14)}-${i}`);
+      }
+    };
+    await each('/discover');
+    await each('/search?q=');
+    await each(`/messages/${npubEncode(PEOPLE.mara.pubkey)}`);
+    await each('/messages/new');
+    await each(`/n/${world.notes['snow']!.id}`);
+    await each('/compose');
+    await each(`/compose?reply=${neventEncode({ id: world.notes['snow']!.id })}`);
+    await each('/you/edit');
+    await each('/you/backup');
+    await each('/settings/connections');
+    await each('/sign-in');
+    check(seen >= 13, `fields tried: ${seen}`);
+    check(!wrong.length, wrong.join('; '));
+  });

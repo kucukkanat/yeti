@@ -45,6 +45,10 @@ describe('ranking', () => {
   });
   it('prefers people you know over namesakes', () => {
     const other = person('mara');
+    // A relay that knows who is trusted finds the real one among copies, but not before someone you follow.
+    const trusted = new Map([[other.pk, 0]]);
+    expect(rankPeople([other.profile, mara.profile], 'mara', { ...nobodyKnown, trusted, remote: new Map([[mara.pk, 0]]) })[0]).toBe(other.pk);
+    expect(rankPeople([other.profile, mara.profile], 'mara', { follows: new Set([mara.pk]), friends: new Map(), trusted })[0]).toBe(mara.pk);
     expect(rankPeople([other.profile, mara.profile], 'mara', { follows: new Set([other.pk]), friends: new Map() })[0]).toBe(other.pk);
     expect(rankPeople([other.profile, mara.profile], 'mara', { follows: new Set(), friends: new Map([[mara.pk, 5]]) })[0]).toBe(mara.pk);
   });

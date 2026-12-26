@@ -19,5 +19,10 @@ export const ALLOW_LOCAL = import.meta.env.VITE_ALLOW_LOCAL === '1';
 /** Where new accounts upload media until they publish a kind 10063 list. */
 export const DEFAULT_MEDIA_SERVERS = list(import.meta.env.VITE_MEDIA_SERVERS, ['https://blossom.primal.net']);
 
+/**
+ * Relays that put people in order of who others trust, not of how well a name matches. Famous names have dozens of
+ * copies; the others return those first.
+ */
+export const RANKED_SEARCH = list(import.meta.env.VITE_RANKED_SEARCH, ['wss://relay.vertexlab.io']);
 /** Relays that answer full-text questions (NIP-50). Without them, search covers what is on the device. */
-export const SEARCH_RELAYS = list(import.meta.env.VITE_SEARCH_RELAYS, ['wss://search.nos.today', 'wss://relay.ditto.pub']);
+export const SEARCH_RELAYS = list(import.meta.env.VITE_SEARCH_RELAYS, [...RANKED_SEARCH, 'wss://search.nos.today', 'wss://relay.ditto.pub']);

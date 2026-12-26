@@ -28,7 +28,7 @@
   touch-action: pan-y;
 }
 .tab > .body {
-  padding-bottom: var(--nav-space);
+  padding-bottom: max(var(--nav-space), calc(var(--kb) + 24px));
 }
 .push > .body {
   padding-bottom: max(24px, var(--safe-bottom));
