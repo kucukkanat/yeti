@@ -340,3 +340,7 @@
   background: var(--soft);
   color: var(--on-soft);
 }
+.face {
+  display: block;
+  border-radius: 50%;
+}

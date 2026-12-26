@@ -1,6 +1,7 @@
 export { ActionSheet, type SheetAction } from './ActionSheet.tsx';
 export { Avatar } from './Avatar.tsx';
 export { AUTHOR_COLORS, authorColor, authorTint, shadeOf } from './colors.ts';
+export { openMedia } from './media-opener.ts';
 export { Button, IconButton, InputBar, Link, Pressable, Switch, TextArea, TextField } from './controls.tsx';
 export { attachDrag, attachPull, Velocity, type DragHandlers } from './gestures.ts';
 export { Icon } from './Icon.tsx';

@@ -92,3 +92,21 @@
   font-size: 30px;
   font-weight: 800;
 }
+.sorry {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.sorry a,
+.again {
+  min-height: 44px;
+  padding: 0 18px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+}
+.again {
+  border-radius: 22px;
+  background: rgb(16 16 22 / 0.72);
+  color: #fff;
+}

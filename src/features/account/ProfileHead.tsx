@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Profile } from '@/nostr';
 import { parseContent, useMe, useVerifiedAddress } from '@/nostr';
-import { Avatar, RichText } from '@/ui';
+import { Avatar, openMedia, Pressable, RichText } from '@/ui';
 import css from './account.module.css';
 
 const host = (url: string) => {
@@ -17,7 +17,22 @@ export function ProfileHead({ profile, avatarRef, action, children }: { profile:
     <div className={css['head']} data-hero-words="">
       <div className={css['headRow']}>
         <div ref={avatarRef} data-hero="person" style={{ marginLeft: -6 }}>
-          <Avatar pubkey={profile.pubkey} size={92} />
+          {profile.picture ? (
+            <Pressable
+              className={css['face']}
+              aria-label={mine ? 'View your picture' : `View the picture of ${profile.name}`}
+              onClick={(e) => {
+                const img = e.currentTarget.querySelector('img');
+                // A picture that is gone has a yeti in its place.
+                if (!img?.closest('[data-avatar="photo"]')) return;
+                openMedia([{ url: profile.picture!, kind: 'image', ...(img.naturalWidth ? { width: img.naturalWidth, height: img.naturalHeight } : {}) }], 0, e.currentTarget);
+              }}
+            >
+              <Avatar pubkey={profile.pubkey} size={92} />
+            </Pressable>
+          ) : (
+            <Avatar pubkey={profile.pubkey} size={92} />
+          )}
         </div>
         {action}
       </div>

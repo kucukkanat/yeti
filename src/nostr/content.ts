@@ -60,7 +60,7 @@ function imeta(e: Pick<NostrEvent, 'tags'>): Map<string, Omit<Media, 'kind'>> {
     const f = new Map(t.slice(1).map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
     const url = safeUrl(f.get('url'));
     if (!url) continue;
-    const dim = /^(\d{1,5})x(\d{1,5})$/.exec(f.get('dim') ?? '');
+    const dim = /^(\d{1,5})(?:\.\d+)?x(\d{1,5})(?:\.\d+)?$/.exec(f.get('dim') ?? '');
     const [w, h] = [Number(dim?.[1]), Number(dim?.[2])];
     const blurhash = f.get('blurhash');
     const alt = f.get('alt');
