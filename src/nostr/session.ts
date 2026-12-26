@@ -181,6 +181,15 @@ export class Session {
     });
     return this.add({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: true });
   }
+  /** Whose account some words may be. The first is how this app writes them, the second how others do (NIP-06). */
+  readWords = (words: string): Promise<string[]> =>
+    crypt.readWords(words).catch(() => {
+      throw new Error('These words do not belong together. One is wrong, or two have changed places.');
+    });
+  async importWords(words: string, pubkey: string): Promise<string> {
+    await crypt.importWords(words, pubkey);
+    return this.add({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: true });
+  }
   /** For extension and remote signers. `data` must not contain secrets. */
   addExternal(signer: Signer, data?: Record<string, string>): string {
     this.signers.set(signer.pubkey, Promise.resolve(signer));
@@ -189,6 +198,8 @@ export class Session {
 
   /** NIP-49 text. Call markBackedUp once the person has actually saved it. */
   exportBackup = (password: string): Promise<string> => crypt.exportEncrypted(this.leaving(), password);
+  /** The key itself as 24 words (BIP-39). Call markBackedUp once they are on paper. */
+  exportWords = (): Promise<string> => crypt.exportWords(this.leaving());
   /** The raw key. Only for the Advanced screen, after a clear warning. */
   exportSecret = (): Promise<string> => crypt.exportSecret(this.leaving());
   /** Once the key has left, another device may edit the same lists. */

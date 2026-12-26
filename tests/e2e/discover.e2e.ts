@@ -78,13 +78,14 @@ test('discover search survives without search relays', async ({ open, a, b, shot
 test('discover pasted ids and addresses', async ({ open, world, shot, a }) => {
   const page = await open({ as: 'sam', path: '/search' });
   await field(page).fill(`nostr:${npubEncode(pk('pim'))}`);
-  await page.getByRole('link', { name: /Pim de Wit Ferry/ }).last().waitFor();
+  // Under the name: the description, until the address has been confirmed.
+  await page.getByRole('link', { name: /^Pim de Wit (Ferry|.+@)/ }).last().waitFor();
   await field(page).fill(`https://njump.me/${noteEncode(world.notes['bees']!.id)}`);
   await page.getByText(/Forty thousand of them/).waitFor();
   await shot(page, 'search-pasted');
   await page.route('https://hives.example/**', (r: any) => r.fulfill({ json: { names: { noor: pk('noor') } }, headers: { 'access-control-allow-origin': '*' } }));
   await field(page).fill('noor@hives.example');
-  await page.getByRole('link', { name: /Noor Haddad Beekeeper/ }).last().waitFor();
+  await page.getByRole('link', { name: 'Noor Haddad noor@hives.example' }).last().waitFor();
   await shot(page, 'search-address');
   // A key pasted into the wrong place goes nowhere.
   const asked = a.requests.length;

@@ -6,9 +6,10 @@ import { BASE, check, test, until } from './harness.ts';
 const now = () => Math.floor(Date.now() / 1000);
 const videos = (page: { locator(s: string): { count(): Promise<number> } }) => page.locator('video[src]').count();
 
-test('profile: only the videos near the screen load, and one that fails can be tried again', async ({ open, a }) => {
+test('profile: only the videos near the screen load, and one that fails can be tried again', async ({ open, b }) => {
+  // On the server this person writes to: once that is known, nobody asks for their notes elsewhere.
   const { sk, pubkey } = PEOPLE.noor;
-  for (let i = 0; i < 24; i++) a.add(finalizeEvent({ kind: 1, created_at: now() - i * 60, content: `clip ${i} https://clips.example/${i}.mp4`, tags: [['imeta', `url https://clips.example/${i}.mp4`, 'm video/mp4', 'dim 2160.0x3840.0']] }, sk));
+  for (let i = 0; i < 24; i++) b.add(finalizeEvent({ kind: 1, created_at: now() - i * 60, content: `clip ${i} https://clips.example/${i}.mp4`, tags: [['imeta', `url https://clips.example/${i}.mp4`, 'm video/mp4', 'dim 2160.0x3840.0']] }, sk));
   const page = await open({ as: 'sam' });
   let asked = 0;
   await page.route('https://clips.example/**', (r: { request(): { method(): string }; fulfill(x: object): Promise<void> }) => {

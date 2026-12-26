@@ -1,3 +1,4 @@
+import { wordlist } from '@scure/bip39/wordlists/english.js';
 import { npubEncode, nsecEncode } from 'nostr-tools/nip19';
 import { encrypt } from 'nostr-tools/nip49';
 import { describe, expect, it } from 'vitest';
@@ -7,10 +8,10 @@ import { classify } from '@/features/account/credentials';
 import { squareOf } from '@/features/account/photo';
 import { DOES, LOOKS, suggestPhrase, tidyPhrase, WHAT, WHO } from '@/features/account/phrase';
 import { platformOf } from '@/features/account/platform';
-import { inGroups, pdf } from '@/features/account/paper';
 import { isAddress, nameFields, rawProfile, webAddress } from '@/features/account/profile-fields';
 import { qr } from '@/features/account/qr';
 import { shouldRemind } from '@/features/account/service';
+import { completions, quiz, splitWords, wordProblem } from '@/features/account/words';
 import { normalizeRelayUrl } from '@/nostr/relay-url';
 import { mediaServers } from '@/nostr/blossom';
 import { makeClient, relay, someone, until } from './helpers';
@@ -34,12 +35,11 @@ describe('signing in', () => {
     expect(classify(backupFile('Sam', encrypted))).toEqual({ type: 'backup', encrypted });
     expect(findBackup('nothing here')).toBeNull();
   });
-  it('takes a backup from paper: as a link, and typed in groups', () => {
+  it('takes a backup as a link, and typed in groups', () => {
     expect(findBackup(`https://a.example/yeti/sign-in#${encrypted}`)).toBe(encrypted);
-    const lines = inGroups(encrypted);
-    expect(lines[0]).toMatch(/^(\S{4} ){8}\S{4}$/);
-    expect(classify(`${lines.join('\n').toUpperCase()}\nand some notes`)).toEqual({ type: 'backup', encrypted });
-    expect(findBackup(lines.slice(0, -1).join(' '))).toBeNull();
+    const groups = encrypted.match(/.{1,4}/g)!;
+    expect(classify(`${groups.join(' ').toUpperCase()}\nand some notes`)).toEqual({ type: 'backup', encrypted });
+    expect(findBackup(groups.slice(0, -1).join(' '))).toBeNull();
   });
   it('tells a slip of the pen from a wrong password', async () => {
     const client = makeClient([]);
@@ -50,17 +50,71 @@ describe('signing in', () => {
   });
 });
 
+describe('words', () => {
+  it('are the key itself, for any account', async () => {
+    const client = makeClient([]);
+    for (let i = 0; i < 5; i++) {
+      const p = someone();
+      await client.session.importSecret(nsecEncode(p.sk));
+      const words = await client.session.exportWords();
+      expect(words.split(' ')).toHaveLength(24);
+      expect(wordProblem(words.split(' '), wordlist)).toBeNull();
+      await client.session.signOut();
+      const people = await client.session.readWords(words);
+      expect(people).toHaveLength(2);
+      expect(people[0]).toBe(p.pk);
+      expect(await client.session.importWords(words, p.pk)).toBe(p.pk);
+      expect(await client.session.exportSecret()).toBe(nsecEncode(p.sk));
+    }
+  });
+  it('from other apps work too, the way NIP-06 says', async () => {
+    const client = makeClient([]);
+    const words = 'leader monkey parrot ring guide accident before fence cannon height naive bean';
+    const people = await client.session.readWords(words);
+    expect(people).toEqual(['17162c921dc4d2518f9a101db33695df1afb56ab82f5ff3e5da6eec3ca5cd917']);
+    await client.session.importWords(words, people[0]!);
+    expect(await client.session.exportSecret()).toBe('nsec10allq0gjx7fddtzef0ax00mdps9t2kmtrldkyjfs8l5xruwvh2dq0lhhkp');
+    const long = 'what bleak badge arrange retreat wolf trade produce cricket blur garlic valid proud rude strong choose busy staff weather area salt hollow arm fade';
+    expect((await client.session.readWords(long))[1]).toBe('d41b22899549e1f3d335a31002cfd382174006e166d3e658e3a5eecdb6463573');
+  });
+  it('that are wrong or swapped are refused', async () => {
+    const client = makeClient([]);
+    const p = someone();
+    await client.session.importSecret(nsecEncode(p.sk));
+    const words = (await client.session.exportWords()).split(' ');
+    const swapped = [words[1]!, words[0]!, ...words.slice(2)].join(' ');
+    const read = await client.session.readWords(swapped).catch((e: Error) => e.message);
+    // One swap in 256 goes unnoticed; it must then lead to someone else.
+    if (typeof read === 'string') expect(read).toContain('belong together');
+    else if (words[0] !== words[1]) expect(read).not.toContain(p.pk);
+    await expect(client.session.importWords(words.join(' '), someone().pk)).rejects.toThrow('another account');
+  });
+  it('can be typed as they are on paper', () => {
+    expect(splitWords('1. Leader, 2. monkey\n3) PARROT')).toEqual(['leader', 'monkey', 'parrot']);
+    expect(classify('1. leader 2. monkey 3. parrot').type).toBe('words');
+    expect(classify('my password').type).toBe('unknown');
+    expect(wordProblem(['leader', 'monkee'], wordlist)).toContain('Word 2');
+    expect(wordProblem(['leader', 'monkey'], wordlist)).toContain('2 words');
+    expect(completions('leader mon', wordlist)).toEqual(['monitor', 'monkey', 'monster', 'month']);
+    expect(completions('leader monkey', wordlist)).toEqual([]);
+  });
+  it('are asked for after writing them down', () => {
+    const words = wordlist.slice(0, 24);
+    for (let i = 0; i < 50; i++) {
+      const q = quiz(words);
+      expect(new Set(q.map((x) => x.at)).size).toBe(3);
+      for (const { at, options } of q) {
+        expect(options).toContain(words[at]);
+        expect(new Set(options).size).toBe(6);
+      }
+    }
+  });
+});
+
 describe('backup', () => {
   it('names files safely', () => {
     expect(backupFileName('Zoë / ../Ünal')).toMatch(/^yeti-backup-zoe-unal\.txt$/);
     expect(backupFileName('🙂')).toBe('yeti-backup-account.txt');
-  });
-  it('makes a page whose table says where everything is', async () => {
-    const text = new TextDecoder('latin1').decode(await new Response(pdf(new Uint8Array([255, 216, 0, 10]), 2, 3)).arrayBuffer());
-    const table = Number(/startxref\n(\d+)/.exec(text)![1]);
-    expect(text.slice(table, table + 4)).toBe('xref');
-    const at = [...text.slice(table).matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
-    expect(at.map((n) => text.slice(n, n + 7))).toEqual([1, 2, 3, 4, 5].map((n) => `${n} 0 obj`));
   });
   it('checks passwords', () => {
     expect(passwordProblem('short', 'short').password).toContain('10');

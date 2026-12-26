@@ -14,9 +14,9 @@ export const backupFile = (name: string, encrypted: string, now = new Date()) =>
     '',
   ].join('\n');
 
-export const backupFileName = (name: string, type = 'txt') => `${APP_NAME.toLowerCase()}-backup-${name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 30) || 'account'}.${type}`;
+export const backupFileName = (name: string) => `${APP_NAME.toLowerCase()}-backup-${name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase().slice(0, 30) || 'account'}.txt`;
 
-/** All of it, in groups or over several lines, as it is typed from paper. */
+/** All of it, also in groups or over several lines, as it was on the page that could be printed for a while. */
 const SPACED = new RegExp(`${[...'ncryptsec1'].join('[\\s-]*')}(?:[\\s-]*[02-9ac-hj-np-z]){152}`, 'i');
 /** Finds the encrypted key anywhere in a text, so the whole file can be pasted. */
 export const findBackup = (text: string): string | null => (SPACED.exec(text) ?? /ncryptsec1[02-9ac-hj-np-z]{60,}/i.exec(text))?.[0].replace(/[\s-]/g, '').toLowerCase() ?? null;

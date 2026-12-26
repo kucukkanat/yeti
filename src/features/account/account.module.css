@@ -201,6 +201,61 @@
   font-weight: 800;
   line-height: 1.25;
 }
+.words {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: repeat(12, auto);
+  grid-auto-flow: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: word;
+}
+.words li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: var(--soft);
+  color: var(--on-soft);
+  font-size: 19px;
+  font-weight: 700;
+  counter-increment: word;
+}
+.words li::before {
+  content: counter(word);
+  min-width: 20px;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+}
+.options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.option,
+.chip {
+  text-align: center;
+  min-height: 56px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--on-soft);
+  font-size: 19px;
+  font-weight: 700;
+}
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+}
+.chip {
+  min-height: 44px;
+  padding: 0 16px;
+}
 .warn {
   display: flex;
   align-items: center;

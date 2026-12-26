@@ -313,3 +313,21 @@ test('motion: a long conversation arrives with what fits, and the rest follows',
   await show.evaluate((e: HTMLElement) => e.click());
   await until(async () => (await replies()) > 50, 'and all of them when asked');
 });
+
+test('motion: a tap right after swiping back counts', async ({ open }) => {
+  const page = await open({ as: 'sam' });
+  await page.getByText('Sourdough update').first().waitFor();
+  const finger = await touch(page);
+  const tab = (name: string) => page.locator('nav').getByRole('button', { name: new RegExp(`^${name}`) });
+  // It used to be lost about every other time: the browser took the swipe for a scroll that the tap should stop.
+  for (let i = 0; i < 8; i++) {
+    await tab('Activity').tap();
+    await page.locator('main a, main button').filter({ hasText: /replied|mentioned|liked/ }).filter({ visible: true }).first().tap();
+    await page.locator('section[aria-label="Note"]').waitFor();
+    await page.waitForTimeout(600);
+    await finger.drag([30, 420], [330, 430]);
+    await until(async () => (await page.locator('section[aria-label][tabindex]').count()) === 0, 'back at the tabs');
+    await tab('Discover').tap();
+    await until(async () => (await tab('Discover').getAttribute('aria-current')) === 'page', `tap ${i + 1} counts`, 1500);
+  }
+});

@@ -1,7 +1,8 @@
 import { parseEntity } from '@/nostr';
 import { findBackup } from './backup.ts';
+import { looksLikeWords } from './words.ts';
 
-export type Credential = { type: 'empty' | 'key' | 'bunker' | 'public' | 'invite' | 'unknown' } | { type: 'backup'; encrypted: string };
+export type Credential = { type: 'empty' | 'key' | 'bunker' | 'public' | 'invite' | 'words' | 'unknown' } | { type: 'backup'; encrypted: string };
 
 /** Works out what someone pasted, so there is one field instead of a menu. */
 export function classify(input: string): Credential {
@@ -13,6 +14,7 @@ export function classify(input: string): Credential {
   if (/^nostrconnect:\/\//i.test(t)) return { type: 'invite' };
   if (/^(nostr:)?nsec1[02-9ac-hj-np-z]+$/i.test(t) || /^[0-9a-f]{64}$/i.test(t)) return { type: 'key' };
   if (parseEntity(t)?.type === 'profile') return { type: 'public' };
+  if (looksLikeWords(t)) return { type: 'words' };
   return { type: 'unknown' };
 }
 /** What to say about things that cannot be signed in with. */

@@ -3,6 +3,7 @@ export const paths = {
   start: '/start',
   startName: '/start/name',
   signerApp: '/sign-in/signer',
+  words: '/sign-in/words',
   advanced: '/settings/advanced',
   notifications: '/settings/notifications',
   install: '/install',

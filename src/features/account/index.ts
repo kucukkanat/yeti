@@ -10,6 +10,7 @@ export default defineFeature({
     { path: '/welcome', screen: lazyScreen(() => import('./WelcomeScreen')), label: 'Welcome' },
     { path: '/sign-in', screen: lazyScreen(() => import('./SignInScreen')), label: 'Sign in' },
     { path: paths.signerApp, screen: lazyScreen(() => import('./SignerAppScreen')), label: 'Signer app' },
+    { path: paths.words, screen: lazyScreen(() => import('./WordsScreen')), label: 'Your words' },
     { path: paths.start, screen: lazyScreen(() => import('./StartScreen')), label: 'People to follow' },
     { path: paths.startName, screen: lazyScreen(() => import('./StartNameScreen')), label: 'Your name' },
     { path: '/p/:id', screen: lazyScreen(() => import('./ProfileScreen')), tab: 'find', label: 'Profile' },

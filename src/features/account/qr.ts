@@ -1,10 +1,9 @@
 /**
- * QR codes, byte mode. Low error correction suits codes shown on a clean screen; codes on paper get creases and stains.
+ * QR codes, byte mode with low error correction, which suits codes shown on a clean screen.
  * Follows ISO/IEC 18004. Returns rows of booleans, true for dark.
  */
-/** Error correction words in a block, and blocks, by version: for levels L and Q. */
-const ECC_PER_BLOCK = [[0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30], [0, 13, 22, 18, 26, 18, 24, 18, 22, 20, 24, 28, 26, 24, 20, 30, 24, 28, 28, 26, 30, 28, 30, 30, 30, 30, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]] as const;
-const BLOCKS = [[0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25], [0, 1, 1, 2, 2, 4, 4, 6, 6, 8, 8, 8, 10, 12, 16, 12, 17, 16, 18, 21, 20, 23, 23, 25, 27, 29, 34, 34, 35, 38, 40, 43, 45, 48, 51, 53, 56, 59, 62, 65, 68]] as const;
+const ECC_PER_BLOCK = [0, 7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30];
+const BLOCKS = [0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25];
 
 function rawBits(v: number): number {
   let n = (16 * v + 128) * v + 64;
@@ -15,7 +14,7 @@ function rawBits(v: number): number {
   }
   return n;
 }
-const dataBytes = (v: number, level: 0 | 1) => Math.floor(rawBits(v) / 8) - ECC_PER_BLOCK[level][v]! * BLOCKS[level][v]!;
+const dataBytes = (v: number) => Math.floor(rawBits(v) / 8) - ECC_PER_BLOCK[v]! * BLOCKS[v]!;
 
 function multiply(x: number, y: number): number {
   let z = 0;
@@ -44,13 +43,11 @@ function remainder(data: number[], div: number[]): number[] {
   return r;
 }
 
-/** `sturdy`: a quarter of it may be damaged. */
-export function qr(text: string, sturdy = false): boolean[][] {
-  const level = sturdy ? 1 : 0;
+export function qr(text: string): boolean[][] {
   const bytes = [...new TextEncoder().encode(text)];
   let v = 1;
   const need = (n: number) => 4 + (n < 10 ? 8 : 16) + bytes.length * 8;
-  while (need(v) > dataBytes(v, level) * 8) if (++v > 40) throw new Error('Too long for a QR code.');
+  while (need(v) > dataBytes(v) * 8) if (++v > 40) throw new Error('Too long for a QR code.');
 
   const bits: number[] = [];
   const add = (value: number, n: number) => {
@@ -59,15 +56,15 @@ export function qr(text: string, sturdy = false): boolean[][] {
   add(4, 4);
   add(bytes.length, v < 10 ? 8 : 16);
   bytes.forEach((b) => add(b, 8));
-  const capacity = dataBytes(v, level) * 8;
+  const capacity = dataBytes(v) * 8;
   add(0, Math.min(4, capacity - bits.length));
   add(0, (8 - (bits.length % 8)) % 8);
   for (let pad = 0xec; bits.length < capacity; pad ^= 0xec ^ 0x11) add(pad, 8);
   const data = Array.from({ length: bits.length / 8 }, (_, i) => parseInt(bits.slice(i * 8, i * 8 + 8).join(''), 2));
 
   // Split into blocks, add error correction, interleave.
-  const count = BLOCKS[level][v]!;
-  const ecc = ECC_PER_BLOCK[level][v]!;
+  const count = BLOCKS[v]!;
+  const ecc = ECC_PER_BLOCK[v]!;
   const total = Math.floor(rawBits(v) / 8);
   const short = count - (total % count);
   const size = Math.floor(total / count) - ecc;
@@ -112,7 +109,7 @@ export function qr(text: string, sturdy = false): boolean[][] {
     );
   }
   const format = (mask: number) => {
-    const d = ((sturdy ? 3 : 1) << 3) | mask;
+    const d = (1 << 3) | mask;
     let r = d;
     for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
     const b = ((d << 10) | r) ^ 0x5412;

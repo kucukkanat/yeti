@@ -93,6 +93,10 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   await page.waitForTimeout(300);
   check(await heading(page, 'You have no backup').isVisible(), 'still here after a tap');
   await page.getByRole('button', { name: 'Back up first' }).click();
+  await page.getByRole('button', { name: /An encrypted file/ }).waitFor();
+  await settle(page);
+  await shot(page, 'account-backup-ways');
+  await page.getByRole('button', { name: /An encrypted file/ }).click();
   await page.getByLabel('Choose a password').waitFor();
   await page.waitForTimeout(500);
   await page.getByLabel('Choose a password').fill('short');
@@ -114,9 +118,6 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   check(d.suggestedFilename() === 'yeti-backup-robin.txt', d.suggestedFilename());
   const text = readFileSync(file, 'utf8');
   check(text.includes('ncryptsec1') && !text.includes(phrase), 'encrypted text, no password');
-  const [p] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Print on paper' }).click()]);
-  const paper = readFileSync(await p.path());
-  check(p.suggestedFilename() === 'yeti-backup-robin.pdf' && paper.toString('latin1', 0, 5) === '%PDF-' && paper.length > 50000 && paper.length < 2_000_000, `a page to print (${p.suggestedFilename()}, ${paper.length})`);
   await page.getByRole('button', { name: 'It is stored safely' }).click();
   await heading(page, 'You are backed up').waitFor();
   await settle(page);
@@ -150,7 +151,7 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   await heading(page, 'Robin').waitFor();
   check((await page.getByText('Back up your account').count()) === 0, 'counts as backed up');
 
-  // From paper: the code is a link with the backup behind the #.
+  // The page that could be printed: its code is a link with the backup behind the #.
   const encrypted = /ncryptsec1\w+/.exec(text)![0];
   const other = await open({ path: `/sign-in#${encrypted}` });
   check((await other.getByLabel('Account key, backup or signer link').inputValue()) === encrypted, 'filled in');
@@ -162,6 +163,63 @@ test('account: backup, sign out, come back with the file', async ({ open, shot }
   await other.locator('form').getByRole('button', { name: 'Sign in' }).click();
   await other.getByRole('button', { name: 'You', exact: true }).click({ timeout: 30000 });
   await heading(other, 'Robin').waitFor();
+});
+
+test('account: 24 words on paper bring the same account back', async ({ open, shot }) => {
+  const page = await open({ as: 'sam', path: '/you/backup' });
+  await page.getByRole('button', { name: /24 words on paper/ }).tap();
+  await settle(page);
+  await shot(page, 'account-words-before');
+  const hold = await page.getByRole('button', { name: 'Hold to show the words' }).boundingBox();
+  const t = await touch(page);
+  await t.down(hold.x + 60, hold.y + 20);
+  await page.locator('ol li').first().waitFor();
+  await t.up();
+  const words: string[] = await page.locator('ol li').allInnerTexts();
+  check(words.length === 24 && words.every((w) => /^[a-z]{3,8}$/.test(w)), `24 words (${words.length})`);
+  await settle(page);
+  await shot(page, 'account-words');
+  await page.getByRole('button', { name: 'I wrote them down' }).tap();
+  for (let i = 0; i < 3; i++) {
+    await page.getByText(`${i + 1} of 3`).waitFor();
+    const at = Number(/word (\d+)/.exec(await page.getByRole('heading', { name: /Which is word/ }).innerText())![1]);
+    if (!i) {
+      const other = (await page.locator('[class*="option"] button').allInnerTexts()).find((w: string) => w !== words[at - 1]);
+      await page.getByRole('button', { name: other, exact: true }).tap();
+      await page.getByText('That is another word').waitFor();
+      await settle(page);
+      await shot(page, 'account-words-check');
+    }
+    await page.getByRole('button', { name: words[at - 1], exact: true }).tap();
+  }
+  await heading(page, 'You are backed up').waitFor();
+
+  for (const mode of ['deck', 'perched'] as const) {
+    const back = await open({ path: '/sign-in', mode, dark: mode === 'perched' });
+    await back.getByRole('link', { name: /Type your 24 words/ }).tap();
+    const field = back.getByLabel('The words from your paper, in order');
+    await field.fill(`${words.slice(0, 23).join(' ')} ${words[23]!.slice(0, 3)}`);
+    await settle(back);
+    await shot(back, `account-words-typing-${mode}`);
+    await back.locator('section[aria-label="Your words"] form').getByRole('button', { name: 'Sign in' }).tap();
+    await back.getByRole('alert').filter({ hasText: /Word 24|There should be 24|belong together/ }).waitFor();
+    await field.fill(words.map((w, i) => `${i + 1}. ${w[0]!.toUpperCase()}${w.slice(1)}`).join('\n'));
+    await back.locator('section[aria-label="Your words"] form').getByRole('button', { name: 'Sign in' }).tap();
+    await back.getByRole('button', { name: 'You', exact: true }).click({ timeout: 15000 });
+    await heading(back, 'Sam Rivera').waitFor();
+  }
+
+  // Nobody knows either of the accounts these could be. Pasted in the first field, they end up in the right place.
+  const other = await open({ path: '/sign-in' });
+  await other.getByLabel('Account key, backup or signer link').fill('what bleak badge arrange retreat wolf trade produce cricket blur garlic valid proud rude strong choose busy staff weather area salt hollow arm fade');
+  await other.locator('form').getByRole('button', { name: 'Sign in' }).tap();
+  await other.locator('section[aria-label="Your words"] form').getByRole('button', { name: 'Sign in' }).tap();
+  await other.getByRole('button', { name: /If the words are from another app/ }).waitFor();
+  await settle(other);
+  await shot(other, 'account-words-which');
+  await other.getByRole('button', { name: /If the words are from another app/ }).tap();
+  await other.getByRole('button', { name: 'You', exact: true }).waitFor({ timeout: 15000 });
+  check((await other.evaluate(() => JSON.stringify(localStorage))).includes('d41b22899549e1f3d335a31002cfd382174006e166d3e658e3a5eecdb6463573'), 'the account other apps make of them');
 });
 
 test('account: sign in with a key, and the wrong things', async ({ open }) => {

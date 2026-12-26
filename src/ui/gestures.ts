@@ -105,11 +105,17 @@ export function attachDrag(el: HTMLElement, { axis, direction = 0, mouse = false
     id = -1;
     h.onrelease?.();
   };
+  // Otherwise the browser takes a fast swipe for a scroll that goes on gliding, and the next tap would only stop that.
+  const keep = (e: TouchEvent) => {
+    if (on && e.cancelable) e.preventDefault();
+  };
+  el.addEventListener('touchmove', keep, { passive: false });
   el.addEventListener('pointerdown', down);
   el.addEventListener('pointermove', move);
   el.addEventListener('pointerup', finish);
   el.addEventListener('pointercancel', finish);
   return () => {
+    el.removeEventListener('touchmove', keep);
     el.removeEventListener('pointerdown', down);
     el.removeEventListener('pointermove', move);
     el.removeEventListener('pointerup', finish);

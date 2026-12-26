@@ -55,6 +55,27 @@ const decodeSecret = (text: string): Uint8Array => {
   return d.data;
 };
 
+/** Large, and only needed on the rare day someone writes their key down or types it in. */
+const wordTools = () => Promise.all([import('@scure/bip39'), import('@scure/bip39/wordlists/english.js')]);
+/**
+ * Whose key some words are. 24 of them hold the key itself, which works for every account there is. Other apps make keys
+ * out of words the way wallets do (NIP-06), so 24 words can mean two accounts, and fewer only that.
+ */
+async function keysOfWords(words: string): Promise<Uint8Array[]> {
+  const [{ mnemonicToEntropy }, { wordlist }] = await wordTools();
+  const entropy = mnemonicToEntropy(words, wordlist);
+  const { privateKeyFromSeedWords } = await import('nostr-tools/nip06');
+  const keys = [privateKeyFromSeedWords(words)];
+  if (entropy.length === 32) keys.unshift(entropy);
+  return keys.filter((k) => {
+    try {
+      return !!getPublicKey(k);
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** NIP-59 timestamps are blurred by up to two days. */
 const blurred = () => Math.floor(Date.now() / 1000 - Math.random() * 172800);
 
@@ -69,6 +90,16 @@ export const ops = {
   exportSecret: async (pubkey: string) => nip19.nsecEncode(await secret(pubkey)),
   exportEncrypted: async (pubkey: string, password: string): Promise<string> =>
     nip49.encrypt(await secret(pubkey), password.normalize('NFKC'), 16, 0x02),
+  exportWords: async (pubkey: string): Promise<string> => {
+    const [{ entropyToMnemonic }, { wordlist }] = await wordTools();
+    return entropyToMnemonic(await secret(pubkey), wordlist);
+  },
+  readWords: async (words: string): Promise<string[]> => (await keysOfWords(words)).map((k) => getPublicKey(k)),
+  importWords: async (words: string, pubkey: string): Promise<string> => {
+    const key = (await keysOfWords(words)).find((k) => getPublicKey(k) === pubkey);
+    if (!key) throw new Error('These words are for another account.');
+    return store(key);
+  },
   forgetKey: async (pubkey: string) => {
     secrets.delete(pubkey);
     conversationKeys.clear();

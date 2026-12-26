@@ -135,9 +135,10 @@ for (const mode of ['deck', 'perched'] as const)
     await each('/compose');
     await each(`/compose?reply=${neventEncode({ id: world.notes['snow']!.id })}`);
     await each('/you/edit');
-    await each('/you/backup');
+    await each('/you/backup', () => page.getByRole('button', { name: /An encrypted file/ }).click());
     await each('/settings/connections');
     await each('/sign-in');
-    check(seen >= 13, `fields tried: ${seen}`);
+    await each('/sign-in/words');
+    check(seen >= 14, `fields tried: ${seen}`);
     check(!wrong.length, wrong.join('; '));
   });

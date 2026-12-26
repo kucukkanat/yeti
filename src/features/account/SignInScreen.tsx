@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { href } from '@/lib/base';
 import { links, nav } from '@/app';
 import { client, hasExtension } from '@/nostr';
-import { Button, Group, Icon, Row, Screen, Spinner, TextField, toast } from '@/ui';
+import { Button, Group, Icon, Row, Screen, Spinner, TextField, toast, toastError } from '@/ui';
 import { haptic, move } from '@/ui/motion';
 import css from './account.module.css';
 import type { Connected } from '@/nostr/signers/nip46';
@@ -64,6 +64,12 @@ export default function SignInScreen() {
       setError(problem);
       if (field.current) void move(field.current).kick({ x: 900 }, 'bouncy');
       return;
+    }
+    if (c.type === 'words') {
+      void import('./WordsScreen.tsx').then((m) => {
+        m.bringWords(text);
+        nav.push(paths.words);
+      }, toastError);
     }
     if (c.type === 'key') void run(() => client.session.importSecret(text));
     if (c.type === 'backup') {
@@ -153,6 +159,7 @@ export default function SignInScreen() {
         )}
       </form>
       <Group>
+        <Row to={paths.words} start={<Icon name="write" />} title="Type your 24 words" sub="The ones you wrote on paper" />
         <Row start={<Icon name="download" />} title="Open a backup file" sub="The one you saved from Backup" onClick={() => void open()} />
         {hasExtension() && (
           <Row
