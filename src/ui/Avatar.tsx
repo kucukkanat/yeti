@@ -1,5 +1,6 @@
-import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useProfile } from '../nostr/hooks.ts';
+import { blink } from './blink.ts';
 import css from './Avatar.module.css';
 
 /** One mascot, a flock of people: anyone without a picture gets a yeti of their own, chosen by their public key. */
@@ -8,16 +9,16 @@ const which = (pubkey: string) => (parseInt(pubkey.slice(6, 12), 16) || 0) % FLO
 export const flockImage = (pubkey: string) => `${import.meta.env.BASE_URL}flock/${String(which(pubkey)).padStart(2, '0')}.webp`;
 
 /** Closed eyes for the whole flock are one small sheet, six across. Everyone blinks in their own time. */
-const lids = (pubkey: string): CSSProperties => {
+function Lids({ pubkey }: { pubkey: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
   const n = which(pubkey);
   const own = parseInt(pubkey.slice(12, 16), 16) || 0;
-  return {
-    backgroundImage: `url(${import.meta.env.BASE_URL}flock/lids.webp)`,
-    backgroundPosition: `${(n % 6) * 20}% ${(Math.floor(n / 6) * 100) / 3}%`,
-    animationDuration: `${3.4 + (own % 37) / 10}s`,
-    animationDelay: `${-(own % 61) / 10}s`,
-  };
-};
+  useEffect(() => {
+    const every = 3400 + (own % 37) * 100;
+    return blink(ref.current!, every, (((own % 61) * 100) % every) / every);
+  }, [own]);
+  return <span ref={ref} className={css['lids']} style={{ backgroundImage: `url(${import.meta.env.BASE_URL}flock/lids.webp)`, backgroundPosition: `${(n % 6) * 20}% ${(Math.floor(n / 6) * 100) / 3}%` }} />;
+}
 
 /** Addresses that did not work in this session. There is no point in asking for every note again. */
 const dead = new Set<string>();
@@ -54,7 +55,7 @@ export const Avatar = memo(function Avatar({ pubkey, size = 46, perched = false 
         onLoad={src ? () => setState({ src, is: 'loaded' }) : undefined}
         onError={src ? () => (dead.add(src), setBroken(src)) : (e) => (e.currentTarget.style.visibility = 'hidden')}
       />
-      {perched && !src && <span className={css['lids']} style={lids(pubkey)} />}
+      {perched && !src && <Lids pubkey={pubkey} />}
     </span>
   );
 });

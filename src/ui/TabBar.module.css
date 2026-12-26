@@ -90,7 +90,7 @@
   border-radius: 50%;
   box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
 }
-/* A breath of the colour on screen. The feed sets --feed-tint to the current author's colour. */
+/* A breath of the colour on screen. The feed sets --feed-tint to the current author's colour, see tintBar(). */
 :global([data-mode='deck']) .bar {
   background: color-mix(in srgb, var(--nav) 88%, var(--feed-tint, var(--nav)));
   transition: background-color 0.4s;

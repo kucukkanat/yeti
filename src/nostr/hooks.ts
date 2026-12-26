@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
-import { useStore } from '../lib/store.ts';
+import { useStore, useStorePart } from '../lib/store.ts';
 import type { NoteStats } from './client.ts';
 import { client } from './instance.ts';
 import { parseProfile, type Profile } from './profile.ts';
@@ -24,8 +24,7 @@ export const useMe = (): string | null => useSession().active;
  * Undefined until then. Give the element that shows it when there may be many, so that only those in view are checked.
  */
 export function useVerifiedAddress({ pubkey, address }: Pick<Profile, 'pubkey' | 'address'>, row?: RefObject<Element | null>): string | undefined {
-  useStore(client.addresses.version);
-  const known = client.addresses.verdict(pubkey, address);
+  const known = useStorePart(client.addresses.version, () => client.addresses.verdict(pubkey, address));
   useEffect(() => {
     if (known !== undefined || !address) return;
     const el = row?.current;
@@ -107,20 +106,23 @@ export function useContacts(pubkey?: string | null): string[] {
 }
 export function useIsFollowing(pubkey: string): boolean {
   const me = useMe();
-  const event = useReplaceable(Kind.Contacts, me);
-  const overlay = useStore(client.actions.overlay);
-  void event;
-  return overlay[`follow:${pubkey}`] ?? client.actions.isFollowing(pubkey);
+  const subscribe = useCallback(
+    (cb: () => void) => {
+      const offs = [client.actions.overlay.subscribe(cb), ...(me ? [client.watchReplaceable(Kind.Contacts, me, cb)] : [])];
+      return () => offs.forEach((off) => off());
+    },
+    [me],
+  );
+  const get = () => client.actions.overlay.get()[`follow:${pubkey}`] ?? client.actions.isFollowing(pubkey);
+  return useSyncExternalStore(subscribe, get, get);
 }
 export function useIsMuted(pubkey: string): boolean {
-  useStore(client.actions.muteVersion);
-  return client.actions.isMuted(pubkey);
+  return useStorePart(client.actions.muteVersion, () => client.actions.isMuted(pubkey));
 }
 
 /** For quotes and single notes: hidden for who wrote it or for what it says. */
 export function useIsHidden(note: NostrEvent): boolean {
-  useStore(client.actions.muteVersion);
-  return client.actions.isHidden(note);
+  return useStorePart(client.actions.muteVersion, () => client.actions.isHidden(note));
 }
 
 /**
@@ -175,4 +177,4 @@ export function useEvents(filter: Filter | null): { events: NostrEvent[]; ready:
 
 export const useRelayStatuses = (): RelayStatuses => useStore(client.pool.statuses);
 /** Undefined for events that were not sent from this device in this session. */
-export const useDelivery = (id: string): Delivery | undefined => useStore(client.queue.deliveries)[id];
+export const useDelivery = (id: string): Delivery | undefined => useStorePart(client.queue.deliveries, (all) => all[id]);

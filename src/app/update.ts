@@ -1,33 +1,50 @@
-import { Workbox } from 'workbox-window';
 import { toast } from '../ui/Toast.tsx';
 
 /** Registers the service worker. A new version never interrupts: it starts at launch, out of sight, or when the person agrees. */
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
-  const wb = new Workbox(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
+  const sw = navigator.serviceWorker;
+  let waiting: ServiceWorker | null = null;
   let reloading = false;
   const restart = () => {
-    wb.addEventListener('controlling', () => {
+    sw.addEventListener('controllerchange', () => {
       if (!reloading) location.reload();
       reloading = true;
     });
-    wb.messageSkipWaiting();
+    waiting?.postMessage({ type: 'SKIP_WAITING' });
   };
   let touched = false;
   for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => (touched = true), { once: true, capture: true });
-  wb.addEventListener('waiting', () => {
+  const ready = (next: ServiceWorker) => {
+    const first = !waiting;
+    waiting = next;
     // Just opened and nothing done yet: nobody has to be asked.
     if (!touched && performance.now() < 6000) return restart();
     toast('An update is ready.', { ms: 12000, action: { label: 'Restart', run: restart } });
+    if (!first) return;
     // Otherwise the next time it is out of sight, unless something is being written or played.
     document.addEventListener('visibilitychange', () => {
       const busy = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input')].some((f) => f.value) || [...document.querySelectorAll('video')].some((v) => !v.paused);
       if (document.visibilityState === 'hidden' && !busy) restart();
     });
-  });
-  void wb.register().catch(() => undefined);
-  // An installed app can stay open for days.
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void wb.update().catch(() => undefined);
-  });
+  };
+  const register = async () => {
+    const reg = await sw.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
+    // The very first one takes over nothing, so there is nothing to restart for.
+    if (reg.waiting && sw.controller) ready(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const next = reg.installing;
+      next?.addEventListener('statechange', () => {
+        if (next.state === 'installed' && sw.controller) ready(next);
+      });
+    });
+    // An installed app can stay open for days.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') void reg.update().catch(() => undefined);
+    });
+  };
+  // After everything the first screen needs.
+  const go = () => void register().catch(() => undefined);
+  if (document.readyState === 'complete') go();
+  else addEventListener('load', go, { once: true });
 }

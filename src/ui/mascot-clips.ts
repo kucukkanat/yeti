@@ -2,12 +2,12 @@
 export const FRAME = { w: 320, h: 343, fps: 24 };
 export type Clip = 'idle' | 'celebrate' | 'thumbsup' | 'startled' | 'pull' | 'puzzled' | 'sleep';
 /** Idle is always there; a clip that is missing falls back to it. */
-export const CLIPS: Partial<Record<Clip, { frames: number; cols: number; loop: boolean }>> & { idle: { frames: number; cols: number; loop: boolean } } = {
-  idle: { frames: 72, cols: 8, loop: true },
-  celebrate: { frames: 52, cols: 8, loop: false },
-  thumbsup: { frames: 54, cols: 8, loop: false },
-  startled: { frames: 44, cols: 8, loop: false },
-  pull: { frames: 20, cols: 8, loop: false },
-  puzzled: { frames: 72, cols: 8, loop: false },
-  sleep: { frames: 96, cols: 8, loop: true },
+export const CLIPS: Partial<Record<Clip, { frames: number; cols: number; loop: boolean; v: string }>> & { idle: { frames: number; cols: number; loop: boolean; v: string } } = {
+  idle: { frames: 72, cols: 8, loop: true, v: '15b881' },
+  celebrate: { frames: 52, cols: 8, loop: false, v: '20269b' },
+  thumbsup: { frames: 54, cols: 8, loop: false, v: '9e9989' },
+  startled: { frames: 44, cols: 8, loop: false, v: 'b6627b' },
+  pull: { frames: 20, cols: 8, loop: false, v: '08bc22' },
+  puzzled: { frames: 72, cols: 8, loop: false, v: '130df5' },
+  sleep: { frames: 96, cols: 8, loop: true, v: '258cb7' },
 };

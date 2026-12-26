@@ -74,7 +74,9 @@ export default defineConfig(({ mode, command, isPreview }) => {
         filename: 'sw.ts',
         registerType: 'prompt',
         injectRegister: false,
-        injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'flock/*.webp', 'mascot/still.webp'], globIgnores: ['404.html', 'splash/*', '**/*{cyrillic,vietnamese}*'] },
+        injectManifest: { globPatterns: ['**/*.{js,css,html,svg,woff2}', 'favicon.png', 'flock/*.webp', 'mascot/still.webp'], globIgnores: ['404.html', '**/*-{cyrillic,cyrillic-ext,vietnamese,latin-ext,extra}-wght*'] },
+        // The system fetches its icons itself, once, and the app never shows them.
+        includeManifestIcons: false,
         manifest: {
           id: base,
           name: APP_NAME,

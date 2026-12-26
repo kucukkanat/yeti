@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { links, nav, useRoute } from '@/app';
 import { useTimeline } from '@/nostr';
-import { Button, EmptyState, NoteRow, Pressable, Screen, scrollToTop, Spinner } from '@/ui';
+import { Button, EmptyState, Near, NoteRow, Pressable, Screen, scrollToTop, Spinner, useEndNear } from '@/ui';
 import css from './discover.module.css';
 import { Bones } from './parts.tsx';
 import { worthReading } from './search.ts';
@@ -11,14 +11,7 @@ export default function TopicScreen() {
   const tag = useRoute<{ tag: string }>().params.tag.toLowerCase();
   const { timeline, state } = useTimeline(`topic:${tag}`, { filter: { kinds: [1], '#t': [tag] }, accept: worthReading });
   const body = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!end.current || !timeline) return;
-    const o = new IntersectionObserver(([x]) => x?.isIntersecting && timeline.loadMore(), { rootMargin: '900px' });
-    o.observe(end.current);
-    return () => o.disconnect();
-    // Looking again after each page covers pages that are shorter than the screen.
-  }, [timeline, state.items.length]);
+  const end = useEndNear(() => void timeline?.loadMore(), timeline && state.items.length);
   const write = () => nav.push(links.compose({ text: `\n\n#${tag}` }));
   return (
     <Screen title={`#${tag}`} bodyRef={body} action={<Button onClick={write}>Write</Button>}>
@@ -33,7 +26,11 @@ export default function TopicScreen() {
           Show {state.newCount} new {state.newCount === 1 ? 'note' : 'notes'}
         </Pressable>
       )}
-      {state.items.map((i) => i.event && <NoteRow key={i.id} note={i.event} />)}
+      {state.items.map((i, n) => i.event && (
+        <Near key={i.id} index={n}>
+          <NoteRow note={i.event} />
+        </Near>
+      ))}
       {!state.items.length &&
         (state.status === 'loading' ? (
           <div style={{ padding: '0 var(--gutter)' }}>

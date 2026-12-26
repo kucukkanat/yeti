@@ -15,6 +15,7 @@ export { Quote, QuoteCard, Quotes } from './note/Quote.tsx';
 export { Sensitive, useCovered } from './note/Sensitive.tsx';
 export { FoldedText, NoteRow, NoteTime } from './note/NoteRow.tsx';
 export { prefs, reducedMotion, setPref, useFeedMode, usePrefs, type FeedMode, type ThemeChoice } from './prefs.ts';
+export { Near, useEndNear } from './Near.tsx';
 export { Name, RichText } from './RichText.tsx';
 export { Screen, scrollToTop } from './Screen.tsx';
 export { useNavigate, usePresent, useScreen, useTabReselect } from './screen-context.ts';
@@ -23,3 +24,4 @@ export { burst, calm, Count, flip, haptic, hop, move, onFrame, wobble, type Spri
 export { usePullToRefresh } from './usePullToRefresh.ts';
 export { VideoPlayer } from './VideoPlayer.tsx';
 export { FollowButton } from './FollowButton.tsx';
+export { tintBar } from './TabBar.tsx';

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { decode, isBlurhashValid } from 'blurhash';
 import type { Media as MediaItem } from '../nostr/content.ts';
 import { Pressable } from './controls.tsx';
 import { openMedia } from './media-opener.ts';
@@ -9,9 +8,12 @@ import css from './Media.module.css';
 function Blur({ hash }: { hash: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const c = ref.current?.getContext('2d');
-    if (!c || !isBlurhashValid(hash).result) return;
-    c.putImageData(new ImageData(new Uint8ClampedArray(decode(hash, 32, 32)), 32, 32), 0, 0);
+    // Not every note has one, so its reader comes along with the first that does.
+    void import('blurhash').then(({ decode, isBlurhashValid }) => {
+      const c = ref.current?.getContext('2d');
+      if (!c || !isBlurhashValid(hash).result) return;
+      c.putImageData(new ImageData(new Uint8ClampedArray(decode(hash, 32, 32)), 32, 32), 0, 0);
+    }, () => undefined);
   }, [hash]);
   return <canvas ref={ref} width={32} height={32} aria-hidden="true" />;
 }

@@ -45,8 +45,7 @@ function Chat({ id, me }: { id: string; me: string }) {
   const messages = useMemo(() => (c?.messages ?? []).filter((m) => people.length === 1 || !client.actions.isMuted(m.from)), [c?.messages, people]);
 
   const [limit, setLimit] = useState(PAGE);
-  const shown = messages.slice(-limit);
-  const more = messages.length > shown.length;
+  const more = messages.length > limit;
 
   // Messages that were here when the screen opened do not animate in.
   const [old] = useState(() => new Set(messages.map((m) => m.id)));
@@ -176,6 +175,22 @@ function Chat({ id, me }: { id: string; me: string }) {
   );
 
   const lastMine = messages.findLast((m) => m.from === me)?.id;
+  // Not again for every letter typed below it.
+  const lines = useMemo(
+    () => {
+      const shown = messages.slice(-limit);
+      return shown.map((m, i) => {
+        const before = shown[i - 1];
+        const pause = startsMoment(m, before);
+        const joined = !pause && before?.from === m.from;
+        return [
+          pause && <li key={`t${m.id}`} className={css['moment']}>{momentLabel(m.at)}</li>,
+          <Bubble key={m.id} m={m} mine={m.from === me} author={people.length > 1 && m.from !== me && !joined} joined={joined} fresh={!old.has(m.id) && m.at > opened - 30} trusted={!request} receipt={m.id === lastMine && m.id === lastId && id !== me} onHold={onHold} onRetry={onRetry} />,
+        ];
+      });
+    },
+    [messages, limit, me, people, old, opened, request, lastMine, lastId, id, onHold, onRetry],
+  );
   const heading = (
     <>
       <Faces people={people} size={32} />
@@ -194,15 +209,7 @@ function Chat({ id, me }: { id: string; me: string }) {
         <div ref={scroller} className={css['scroller']} onScroll={onScroll} role="log" aria-label={`Messages with ${title}`} tabIndex={0}>
           <ol className={css['lines']}>
             {!more && messages.length > 0 && <li className={css['start']}>Messages are encrypted. Only the people in this conversation can read them.</li>}
-            {shown.map((m, i) => {
-              const before = shown[i - 1];
-              const pause = startsMoment(m, before);
-              const joined = !pause && before?.from === m.from;
-              return [
-                pause && <li key={`t${m.id}`} className={css['moment']}>{momentLabel(m.at)}</li>,
-                <Bubble key={m.id} m={m} mine={m.from === me} author={people.length > 1 && m.from !== me && !joined} joined={joined} fresh={!old.has(m.id) && m.at > opened - 30} trusted={!request} receipt={m.id === lastMine && m.id === lastId && id !== me} onHold={onHold} onRetry={onRetry} />,
-              ];
-            })}
+            {lines}
           </ol>
           {state.loaded && !messages.length && (state.synced || id === me) && (
             <EmptyState pose={reach === 'no' ? 'shrug' : 'wave'} title={id === me ? 'Notes to self' : reach === 'no' ? 'Messages are off' : `Say hello to ${title}`}>

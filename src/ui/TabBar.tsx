@@ -63,6 +63,22 @@ function useDrop(index: number, rail: boolean) {
   return el;
 }
 
+let bar: HTMLElement | null = null;
+let tint: string | undefined;
+const paint = () => {
+  if (tint) bar?.style.setProperty('--feed-tint', tint);
+  else bar?.style.removeProperty('--feed-tint');
+};
+/** A breath of the colour on screen for the bar. Only the bar: on the whole page every element would be styled again. */
+export function tintBar(color: string | undefined) {
+  tint = color;
+  paint();
+}
+const setBar = (el: HTMLElement | null) => {
+  bar = el;
+  paint();
+};
+
 /** At the bottom on phones. With `rail` a column at the side, with words. */
 export function TabBar({ items, current, rail = false, title, onPick, onCompose, onHelp }: { items: TabBarItem[]; current: string; rail?: boolean; title?: string; onPick(id: string): void; onCompose(): void; onHelp?(): void }) {
   const index = Math.max(0, items.findIndex((t) => t.id === current));
@@ -70,7 +86,7 @@ export function TabBar({ items, current, rail = false, title, onPick, onCompose,
   return (
     <nav className={rail ? css['rail'] : css['nav']} aria-label="Main">
       {rail && <div className={css['title']}>{title}</div>}
-      <div className={css['bar']}>
+      <div ref={setBar} className={css['bar']}>
         <div ref={drop} className={css['blob']} />
         {items.map((t) => (
           <Pressable

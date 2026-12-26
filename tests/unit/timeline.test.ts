@@ -20,6 +20,31 @@ const texts = (t: Timeline) => t.state.get().items.map((i) => i.event?.content);
 const now = () => Math.floor(Date.now() / 1000);
 
 describe('Timeline', () => {
+  it('leaves the list alone when all that arrives has to wait, and counts what is drawn again', async () => {
+    r = await relay();
+    c = makeClient([r.url]);
+    const a = someone();
+    r.add(a.sign(1, 'one', [], now() - 100));
+    const t = open(c.timeline('f', { filter: { kinds: [1, 6], authors: [a.pk] } }));
+    await until(() => t.state.get().status === 'ready' && t.state.get().items.length === 1);
+    const { items } = t.state.get();
+    const waiting = a.sign(1, 'two', [], now() - 50);
+    r.add(waiting);
+    await until(() => t.state.get().newCount === 1);
+    expect(t.state.get().items).toBe(items);
+    // Taken back before anyone looked.
+    c.store.remove(waiting.id);
+    c.store.flush();
+    expect(t.state.get().newCount).toBe(0);
+    let drawn = 0;
+    later.push(c.watchStats(items[0]!.id, () => drawn++));
+    const before = c.noteStats(items[0]!.id);
+    c.actions.overlay.set({ 'like:another': true });
+    expect(drawn).toBe(0);
+    c.actions.overlay.set({ [`repost:${items[0]!.id}`]: false });
+    expect(c.noteStats(items[0]!.id)).toBe(before);
+  });
+
   it('holds new notes back until asked, but shows my own at once', async () => {
     r = await relay();
     c = makeClient([r.url]);

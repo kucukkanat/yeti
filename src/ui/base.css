@@ -14,6 +14,14 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+/* Changes with every card. Only the page itself needs it, so nothing below has to be styled again. */
+@property --edge {
+  syntax: '*';
+  inherits: false;
+}
+body {
+  --edge: inherit;
+}
 /* Newer Safari colours its bars after the page, not after theme-color. On a phone the app covers all of it. */
 @media (max-width: 699px) {
   html,

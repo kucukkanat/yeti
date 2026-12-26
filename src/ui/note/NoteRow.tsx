@@ -41,9 +41,12 @@ function opening(content: ParsedContent): ParsedContent {
   return short;
 }
 
+/** What was unfolded stays that way when its row was away for a while. */
+const unfolded = new WeakSet<ParsedContent>();
+
 /** Text of a note, folded when it is very long. */
 export function FoldedText({ content }: { content: ParsedContent }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => unfolded.has(content));
   const long = content.text.length > 420 || content.tokens.filter((t) => t.type === 'break').length > 9;
   return (
     <>
@@ -56,6 +59,8 @@ export function FoldedText({ content }: { content: ParsedContent }) {
           aria-expanded={open}
           onClick={(e) => {
             e.stopPropagation();
+            if (open) unfolded.delete(content);
+            else unfolded.add(content);
             setOpen(!open);
           }}
         >

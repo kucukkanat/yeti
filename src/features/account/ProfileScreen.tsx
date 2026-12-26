@@ -3,7 +3,7 @@ import { shareUrl } from '@/lib/base';
 import { lookUpAddress, type Lookup } from '@/lib/nip05';
 import { links, nav, Redirect, useRoute } from '@/app';
 import { client, nprofile, npub, parseEntity, useContacts, useIsFollowing, useIsMuted, useMe, useProfile, useTimeline, type NostrEvent } from '@/nostr';
-import { ActionSheet, authorColor, Button, EmptyState, Icon, IconButton, Link, NoteRow, Screen, Spinner, askToJoin, toast, toastError } from '@/ui';
+import { ActionSheet, authorColor, Button, EmptyState, Icon, IconButton, Link, Near, NoteRow, Screen, Spinner, askToJoin, useEndNear, toast, toastError } from '@/ui';
 import { burst, haptic, hop, move } from '@/ui/motion';
 import css from './account.module.css';
 import { copy } from './parts.tsx';
@@ -52,14 +52,7 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
   useEffect(() => client.needPerson(pubkey, true), [pubkey]);
   const avatar = useRef<HTMLDivElement>(null);
   const { timeline, state } = useTimeline(`profile:${pubkey}`, { filter: { kinds: [1, 6], authors: [pubkey] }, hints });
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!end.current || !timeline) return;
-    const o = new IntersectionObserver(([x]) => x?.isIntersecting && timeline.loadMore(), { rootMargin: '900px' });
-    o.observe(end.current);
-    return () => o.disconnect();
-    // Looking again after each page covers pages that are shorter than the screen.
-  }, [timeline, state.items.length]);
+  const end = useEndNear(() => void timeline?.loadMore(), timeline && state.items.length);
 
   const setMuted = (on: boolean) => {
     haptic();
@@ -116,7 +109,11 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
         </EmptyState>
       ) : (
         <>
-          {state.items.map((i) => i.event && <Note key={i.id} note={i.event} by={i.repost ? pubkey : undefined} />)}
+          {state.items.map((i, n) => i.event && (
+            <Near key={i.id} index={n}>
+              <Note note={i.event} by={i.repost ? pubkey : undefined} />
+            </Near>
+          ))}
           {!state.items.length && state.status === 'loading' && <Spinner />}
           {!state.items.length && state.status !== 'loading' && (
             <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'No notes yet'}>

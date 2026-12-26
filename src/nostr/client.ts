@@ -517,12 +517,12 @@ export class NostrClient {
   }
   private statsAt = new Map<string, number>();
 
-  private statsCache = new Map<string, { me: string | null; value: NoteStats }>();
+  private statsCache = new Map<string, { me: string | null; value: NoteStats; stale: boolean }>();
   /** Cached until something referring to the note changes; safe as a React snapshot. */
   noteStats(id: string): NoteStats {
     const me = this.session.pubkey;
     const hit = this.statsCache.get(id);
-    if (hit && hit.me === me) return hit.value;
+    if (hit && hit.me === me && !hit.stale) return hit.value;
     const replies = new Set<string>();
     const likes = new Set<string>();
     const reposts = new Set<string>();
@@ -544,19 +544,38 @@ export class NostrClient {
     flip(reposts, o[`repost:${id}`]);
     const next = { replies: replies.size, likes: likes.size, reposts: reposts.size, liked: !!me && likes.has(me), reposted: !!me && reposts.has(me) };
     const empty = !next.replies && !next.likes && !next.reposts;
-    const value = empty ? NO_STATS : next;
-    this.statsCache.set(id, { me, value });
+    const old = hit?.value;
+    // The same counts stay the same object, so nothing is drawn again for them.
+    const same = old && old.replies === next.replies && old.likes === next.likes && old.reposts === next.reposts && old.liked === next.liked && old.reposted === next.reposted;
+    const value = same ? old : empty ? NO_STATS : next;
+    this.statsCache.set(id, { me, value, stale: false });
     return value;
   }
   watchStats(id: string, cb: () => void): () => void {
+    const expire = () => {
+      const hit = this.statsCache.get(id);
+      if (hit) hit.stale = true;
+    };
     const changed = () => {
-      this.statsCache.delete(id);
+      expire();
       cb();
     };
-    this.statsCache.delete(id);
+    expire();
     const a = this.store.watchKey(refKey(id), changed);
-    const b = this.actions.overlay.subscribe(changed);
-    const c = this.session.state.subscribe(changed);
+    // Every like of any note passes through here, and there are many notes on screen.
+    const mine = () => {
+      const o = this.actions.overlay.get();
+      return `${this.session.pubkey} ${o[`like:${id}`]} ${o[`repost:${id}`]}`;
+    };
+    let was = mine();
+    const perhaps = () => {
+      const now = mine();
+      if (now === was) return;
+      was = now;
+      changed();
+    };
+    const b = this.actions.overlay.subscribe(perhaps);
+    const c = this.session.state.subscribe(perhaps);
     return () => {
       a();
       b();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { useRoute } from '@/app';
 import { EmptyState, Screen } from '@/ui';
 import { useIdeas, useSearch } from './hooks.ts';
@@ -8,7 +8,9 @@ import { SearchField } from './SearchField.tsx';
 /** Search as a screen of its own, for links from elsewhere in the app. */
 export default function SearchScreen() {
   const [input, setInput] = useState(useRoute().query.get('q') ?? '');
-  const found = useSearch(input, useIdeas());
+  // Going through everyone known here takes longer than a letter may take to appear.
+  const looked = useDeferredValue(input);
+  const found = useSearch(looked, useIdeas());
   return (
     <Screen title="Search">
       <div style={{ paddingTop: 8 }}>
@@ -19,7 +21,7 @@ export default function SearchScreen() {
           Names, topics, words from a note, or a link someone sent you.
         </EmptyState>
       ) : (
-        <SearchResults found={found} input={input} />
+        <SearchResults found={found} input={looked} />
       )}
     </Screen>
   );

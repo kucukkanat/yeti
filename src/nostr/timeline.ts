@@ -85,6 +85,14 @@ const short = (who: string) => who.slice(0, 16);
 
 const nowish = () => nowSeconds() + AHEAD;
 
+/** What an event says about itself never changes, and long lists are gone through often. */
+const facts = new WeakMap<NostrEvent, { reply: boolean; noise: boolean; words: string }>();
+function factsOf(e: NostrEvent) {
+  let f = facts.get(e);
+  if (!f) facts.set(e, (f = { reply: isReply(e), noise: isNoise(e), words: e.content.replace(/\s+/g, ' ').trim() }));
+  return f;
+}
+
 const originalId = (e: NostrEvent) => (e.kind === Kind.Repost || e.kind === Kind.GenericRepost ? tagValue(e, 'e') : e.id);
 
 /**
@@ -197,8 +205,8 @@ export class Timeline {
     // Otherwise one wrong clock sits at the top for good and hides everything newer.
     if (e.created_at > nowish() && !this.client.local.has(e.id)) return false;
     if (this.client.actions.isHidden(e)) return false;
-    if (!o.replies && isReply(e)) return false;
-    if (isNoise(e) && !this.client.local.has(e.id)) return false;
+    if (!o.replies && factsOf(e).reply) return false;
+    if (factsOf(e).noise && !this.client.local.has(e.id)) return false;
     return !o.accept || o.accept(e);
   }
   private matches = (e: NostrEvent) => {
@@ -442,27 +450,33 @@ export class Timeline {
   }
 
   private changed(c: Change) {
+    let shown = false;
     for (const id of c.removed) {
-      this.shown.delete(id);
+      if (this.shown.delete(id)) shown = true;
       this.held.delete(id);
     }
     for (const e of c.added) {
       if (!this.accepts(e)) continue;
-      if (this.client.local.has(e.id)) this.shown.set(e.id, e);
-      else if (e.created_at > this.anchor) this.held.set(e.id, e);
-      else if (!this.settled || e.created_at >= this.frontier) this.shown.set(e.id, e);
+      if (!this.client.local.has(e.id) && e.created_at > this.anchor) this.held.set(e.id, e);
+      else if (this.client.local.has(e.id) || !this.settled || e.created_at >= this.frontier) {
+        this.shown.set(e.id, e);
+        shown = true;
+      }
     }
     const newest = c.added[0] && Math.max(...c.added.map((e) => (this.client.local.has(e.id) ? 0 : e.created_at)));
     if (newest && this.whole()) this.complete(newest);
-    this.derive();
+    // Most of what arrives waits above the reader. The list itself is the same then.
+    if (shown || !this.derived) this.derive();
+    else this.count();
   }
 
+  private derived?: ReadonlySet<string>;
   private derive() {
     const byNote = new Map<string, TimelineItem>();
     /** Text by author: some programs send the same note again and again. The latest one is enough. */
     const said = new Map<string, number>();
     const again = (e: NostrEvent) => {
-      const words = e.content.replace(/\s+/g, ' ').trim();
+      const { words } = factsOf(e);
       if (!words || this.client.local.has(e.id)) return false;
       const key = `${e.pubkey}:${words}`;
       const last = said.get(key);
@@ -481,7 +495,7 @@ export class Timeline {
       } else if (!byNote.has(id)) {
         const event = this.client.store.get(id);
         if (!event) this.await(id, e);
-        if (event ? this.client.actions.isHidden(event) || event.kind !== Kind.Note || isNoise(event) : this.lost.has(id)) continue;
+        if (event ? this.client.actions.isHidden(event) || event.kind !== Kind.Note || factsOf(event).noise : this.lost.has(id)) continue;
         byNote.set(id, { id, repost: e, at: e.created_at, ...(event ? { event } : {}) });
       }
     }
@@ -499,13 +513,19 @@ export class Timeline {
       const p = prev.get(i.id);
       return p && p.at === i.at && p.event === i.event && p.repost === i.repost ? p : i;
     });
-    const fresh = [...this.held.values()].filter((e) => this.accepts(e) && !byNote.has(originalId(e) ?? '')).sort(byNewest);
-    this.state.set((s) => ({
-      ...s,
-      items: stable,
-      newCount: new Set(fresh.map(originalId)).size,
-      newAuthors: [...new Set(fresh.map((e) => e.pubkey))].slice(0, 3),
-    }));
+    this.derived = new Set(byNote.keys());
+    this.count(stable.length === prev.size && this.state.get().items.every((p, i) => p === stable[i]) ? undefined : stable);
+  }
+  /** What waits above the reader, together with a list that has changed. */
+  private count(items?: TimelineItem[]) {
+    const fresh = [...this.held.values()].filter((e) => this.accepts(e) && !this.derived?.has(originalId(e) ?? '')).sort(byNewest);
+    const newCount = new Set(fresh.map(originalId)).size;
+    const newAuthors = [...new Set(fresh.map((e) => e.pubkey))].slice(0, 3);
+    this.state.set((s) => {
+      const authors = newAuthors.length === s.newAuthors.length && newAuthors.every((p, i) => p === s.newAuthors[i]) ? s.newAuthors : newAuthors;
+      if (!items && newCount === s.newCount && authors === s.newAuthors) return s;
+      return { ...s, items: items ?? s.items, newCount, newAuthors: authors };
+    });
   }
 
   private await(id: string, repost: NostrEvent) {

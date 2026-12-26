@@ -25,5 +25,11 @@ export function createStore<T>(initial: T): Store<T> {
   };
 }
 
+/** Renders again only when the picked part changes. Pick something that compares by value, or keeps its identity. */
+export const useStorePart = <T, V>(store: Pick<Store<T>, 'get' | 'subscribe'>, pick: (value: T) => V): V => {
+  const get = () => pick(store.get());
+  return useSyncExternalStore(store.subscribe, get, get);
+};
+
 export const useStore = <T,>(store: Pick<Store<T>, 'get' | 'subscribe'>): T =>
   useSyncExternalStore(store.subscribe, store.get, store.get);

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { createStore, useStore } from '../../lib/store.ts';
+import { createStore, useStorePart } from '../../lib/store.ts';
 import type { ParsedContent } from '../../nostr/content.ts';
 import { Pressable } from '../controls.tsx';
 import css from './note.module.css';
@@ -9,7 +9,7 @@ const shown = createStore<ReadonlySet<string>>(new Set());
 
 /** True while a note whose author asks for care (NIP-36) is still covered. */
 export function useCovered(id: string, content: ParsedContent): boolean {
-  const seen = useStore(shown).has(id);
+  const seen = useStorePart(shown, (all) => all.has(id));
   return content.warning !== undefined && !seen;
 }
 

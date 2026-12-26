@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { links } from '@/app';
 import { createStore, useStore } from '@/lib/store';
 import { shortTime } from '@/lib/time';
@@ -123,7 +123,7 @@ const WORDS: Record<Happening, string> = {
   follow: 'followed you',
 };
 
-function EntryRow({ entry, fresh }: { entry: Entry; fresh: boolean }) {
+const EntryRow = memo(function EntryRow({ entry, fresh }: { entry: Entry; fresh: boolean }) {
   const { people, what, words, onReply } = entry;
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
@@ -165,7 +165,7 @@ function EntryRow({ entry, fresh }: { entry: Entry; fresh: boolean }) {
       }
     />
   );
-}
+});
 function Words({ note, quiet }: { note: NostrEvent; quiet: boolean }) {
   const content = parseContent(note);
   return (

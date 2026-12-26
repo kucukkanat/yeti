@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const BUDGET = 170;
+const BUDGET = 155;
 interface Chunk { file: string; imports?: string[]; isEntry?: boolean }
 const manifest = JSON.parse(readFileSync('dist/.vite/manifest.json', 'utf8')) as Record<string, Chunk>;
 const seen = new Set<string>();

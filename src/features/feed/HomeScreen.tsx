@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { links, nav, useShortcuts } from '@/app';
 import { client, useContacts, useListsReady, useListsTrouble, useMe, useTimeline, type NostrEvent, type TimelineItem } from '@/nostr';
-import { authorColor, celebrate, EmptyState, haptic, IconButton, like, Link, move, NoteMenu, Pressable, reducedMotion, repost, Screen, setPref, shadeOf, useFeedMode, usePrefs, useScreen, useTabReselect } from '@/ui';
+import { authorColor, celebrate, EmptyState, haptic, IconButton, like, Link, move, NoteMenu, Pressable, reducedMotion, repost, Screen, setPref, shadeOf, tintBar, useFeedMode, usePrefs, useScreen, useTabReselect } from '@/ui';
 import { Cheer } from './Cheer';
 import { Deck } from './Deck';
 import { Fan, type FanHandle } from './Fan';
@@ -168,10 +168,8 @@ export default function HomeScreen() {
   const own = author ? authorColor(author) : undefined;
   const color = own && mode === 'deck' ? (isShaded(items, index) ? shadeOf(own) : own)[isDark() ? 'dark' : 'light'] : undefined;
   useEffect(() => {
-    const style = document.documentElement.style;
-    if (color) style.setProperty('--feed-tint', color);
-    else style.removeProperty('--feed-tint');
-    return () => void style.removeProperty('--feed-tint');
+    tintBar(color);
+    return () => tintBar(undefined);
   }, [color]);
   const statusBar = !items.length ? 'var(--bg)' : mode === 'perched' ? 'var(--header)' : (color ?? 'var(--home)');
 

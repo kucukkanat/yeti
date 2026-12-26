@@ -12,42 +12,36 @@ precacheAndRoute(self.__WB_MANIFEST);
 // Every address below the app's folder is the same document; the router takes it from there.
 registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')));
 
-// The yeti and the flock are too heavy to install up front: shown from the cache once seen, refreshed quietly.
+/**
+ * The yeti's animations are too large to fetch before they are needed. Their address changes whenever they do, so one
+ * that is here never has to be asked for again. The same goes for the letters of less common languages.
+ */
 const ART = `${STORAGE_PREFIX}-art`;
 registerRoute(
-  ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(self.registration.scope) && /\/(mascot|flock)\/[\w-]+\.webp$/.test(url.pathname),
-  async ({ request, event }) => {
+  ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(self.registration.scope) && (/\/mascot\/[\w-]+\.avif$/.test(url.pathname) || url.pathname.endsWith('.woff2')),
+  async ({ request, url }) => {
     const cache = await caches.open(ART);
     const kept = await cache.match(request);
-    const fresh = fetch(request).then((r) => {
-      if (r.ok) void cache.put(request, r.clone());
-      return r;
-    });
-    if (!kept) return fresh;
-    (event as ExtendableEvent).waitUntil(fresh.catch(() => undefined));
-    return kept;
+    if (kept) return kept;
+    const r = await fetch(request);
+    if (r.ok)
+      void cache.put(request, r.clone()).then(async () => {
+        for (const old of await cache.keys()) if (new URL(old.url).pathname === url.pathname && old.url !== url.href) await cache.delete(old);
+      }, () => undefined);
+    return r;
   },
 );
-
-/**
- * The yeti's animations are too large to fetch before they are needed. Kept from the first time one is
- * shown and renewed in the background, because their addresses stay the same between versions.
- */
-const MASCOT = `${STORAGE_PREFIX}-mascot`;
-registerRoute(
-  ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(`${self.registration.scope}mascot/`),
-  async ({ request, event }) => {
-    const cache = await caches.open(MASCOT);
-    const kept = await cache.match(request);
-    const fresh = fetch(request).then(async (r) => {
-      if (r.ok) await cache.put(request, r.clone());
-      return r;
-    });
-    if (!kept) return fresh;
-    event.waitUntil(fresh.catch(() => undefined));
-    return kept;
-  },
-);
+self.addEventListener('activate', (e) => {
+  // From versions that kept them elsewhere, in a larger format.
+  e.waitUntil(
+    Promise.all([
+      caches.delete(`${STORAGE_PREFIX}-mascot`),
+      caches.open(ART).then(async (c) => {
+        for (const r of await c.keys()) if (r.url.endsWith('.webp')) await c.delete(r);
+      }),
+    ]),
+  );
+});
 
 self.addEventListener('message', (e) => {
   if ((e.data as { type?: string } | null)?.type === 'SKIP_WAITING') void self.skipWaiting();

@@ -24,6 +24,36 @@ interface Props {
 const BEFORE = 2;
 const AFTER = 3;
 
+type Prop = 'transform' | 'translate' | 'opacity';
+interface Parts extends Record<'card' | 'who' | 'text' | 'media' | 'tools' | 'glow', HTMLElement | null> {
+  put(el: HTMLElement | null, prop: Prop, value: string): void;
+}
+const staged = new WeakMap<HTMLElement, Parts>();
+/** The moving parts of a slot, looked up once, and a way to write to them that skips what they have already: at most two cards move at a time. */
+function partsOf(slot: HTMLElement): Parts {
+  const known = staged.get(slot);
+  if (known?.text && [known.card, known.who, known.text, known.media, known.tools, known.glow].every((e) => !e || slot.contains(e))) return known;
+  const card = slot.querySelector<HTMLElement>('[data-part="card"]');
+  const find = (name: string) => card?.querySelector<HTMLElement>(`[data-part="${name}"]`) ?? null;
+  const last = new Map<HTMLElement, string>();
+  const parts: Parts = {
+    card,
+    who: find('who'),
+    text: find('text'),
+    media: find('media'),
+    tools: find('tools'),
+    glow: find('glow'),
+    // Each part has one property that is moved. Browsers write values their own way, so what was set is remembered here.
+    put(el, prop, value) {
+      if (!el || last.get(el) === value) return;
+      last.set(el, value);
+      el.style[prop] = value;
+    },
+  };
+  staged.set(slot, parts);
+  return parts;
+}
+
 /** One note per screen. Native snapping does the scrolling; cards are staged from the scroll position. */
 export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }: Props) {
   const { items } = state;
@@ -64,27 +94,24 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     const at = el.scrollTop / height;
     for (const slot of el.querySelectorAll<HTMLElement>('[data-slot]')) {
       const p = at - Number(slot.dataset['slot']);
-      const card = slot.querySelector<HTMLElement>('[data-part="card"]');
+      const parts = partsOf(slot);
+      const { card, put } = parts;
       if (!card) continue;
       const out = Math.max(0, Math.min(1, p));
       // Leaving: sinks back and tilts while the next one slides over it.
-      card.style.transform = out > 0.001 && out < 1 ? `translate3d(0,${(out * height * 0.2).toFixed(1)}px,0) rotate(${(-2.6 * out).toFixed(2)}deg) scale(${(1 - 0.09 * out).toFixed(4)})` : '';
-      card.toggleAttribute('data-loose', out > 0.001 && out < 1);
+      const loose = out > 0.001 && out < 1;
+      put(card, 'transform', loose ? `translate3d(0,${(out * height * 0.2).toFixed(1)}px,0) rotate(${(-2.6 * out).toFixed(2)}deg) scale(${(1 - 0.09 * out).toFixed(4)})` : '');
+      if (card.hasAttribute('data-loose') !== loose) card.toggleAttribute('data-loose', loose);
       // Arriving: colour first, then the words catch up one after another.
       const wait = Math.max(0, Math.min(1, -p));
       const settle = wait >= 1 ? 1 : wait;
-      const part = (name: string, y: number) => {
-        const e = card.querySelector<HTMLElement>(`[data-part="${name}"]`);
-        if (e) e.style.translate = settle ? `0 ${(settle * settle * y).toFixed(1)}px` : '';
-      };
+      const part = (e: HTMLElement | null, y: number) => put(e, 'translate', settle ? `0 ${(settle * settle * y).toFixed(1)}px` : '');
       // A waiting card shows its author at the very top; the space for the status bar opens up as it arrives.
-      const who = card.querySelector<HTMLElement>('[data-part="who"]');
-      if (who) who.style.translate = settle ? `0 calc(var(--drop) * ${(1 - settle).toFixed(3)})` : '';
-      part('text', 54);
-      part('media', 88);
-      part('tools', 124);
-      const glow = card.querySelector<HTMLElement>('[data-part="glow"]');
-      if (glow) glow.style.opacity = wait > 0 && wait < 1 ? String((Math.sin(wait * Math.PI) * 0.7).toFixed(3)) : '0';
+      put(parts.who, 'translate', settle ? `0 calc(var(--drop) * ${(1 - settle).toFixed(3)})` : '');
+      part(parts.text, 54);
+      part(parts.media, 88);
+      part(parts.tools, 124);
+      put(parts.glow, 'opacity', wait > 0 && wait < 1 ? String((Math.sin(wait * Math.PI) * 0.7).toFixed(3)) : '0');
     }
   }, [height]);
 

@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { links, nav, Redirect, useRoute } from '@/app';
 import { client, parseContent, parseEntity, useMe, isHex64, useEvent, useProfile, useThread, type NostrEvent } from '@/nostr';
 import { longTime } from '@/lib/time';
@@ -171,6 +171,8 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
       body.current?.querySelector(`[data-note="${note.id}"]`)?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'instant' : 'smooth' });
     });
   }, []);
+  // Not again for every letter typed below them.
+  const answers = useMemo(() => replies.slice(0, limit).map((r) => <ReplyItem key={r.event.id} note={r.event} depth={r.depth} chosen={target?.id === r.event.id} onReply={choose} />), [replies, limit, target?.id, choose]);
   const send = () => {
     if (!to || !me) return;
     const content = mentions.encode(text);
@@ -261,9 +263,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
             </div>
           </article>
           <div className={css['below']}>
-            {replies.slice(0, limit).map((r) => (
-              <ReplyItem key={r.event.id} note={r.event} depth={r.depth} chosen={target?.id === r.event.id} onReply={choose} />
-            ))}
+            {answers}
             {limit >= PART && replies.length > limit && (
               <Button look="soft" className={css['moreReplies']} onClick={() => setLimit((n) => n + PART)}>
                 Show {Math.min(PART, replies.length - limit)} more replies

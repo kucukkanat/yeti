@@ -1,8 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
-import { EventStore, refKey } from '@/nostr/event-store';
+import { matchFilter } from 'nostr-tools/filter';
+import { EventStore, matcher, refKey } from '@/nostr/event-store';
 import { someone } from './helpers';
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
+
+describe('matcher', () => {
+  it('says the same as nostr-tools', () => {
+    const [a, b] = [someone(), someone()];
+    const events = [a.sign(1, 'x', [['t', 'bread'], ['e', 'f1']], 100), a.sign(7, '+', [['e', 'f1'], ['t']], 200), b.sign(1, 'y', [], 200), b.sign(0, '{}', [['p', a.pk]], 300)];
+    const filters = [{}, { ids: [] }, { ids: [events[1]!.id] }, { kinds: [1] }, { kinds: [] }, { authors: [a.pk] }, { authors: [a.pk, b.pk], kinds: [1, 7] }, { '#t': ['bread'] }, { '#t': [] }, { '#e': ['f1', 'f2'], kinds: [7] }, { '#p': [a.pk] }, { since: 200 }, { until: 200 }, { since: 150, until: 250 }, { since: 0, until: 0 }, { search: 'x', limit: 1 }];
+    for (const f of filters) for (const e of events) expect([f, matcher(f)(e)]).toEqual([f, matchFilter(f, e)]);
+  });
+});
 
 describe('EventStore', () => {
   it('dedupes, sorts and limits', () => {

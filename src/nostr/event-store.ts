@@ -1,4 +1,3 @@
-import { matchFilters } from 'nostr-tools/filter';
 import type { Filter, NostrEvent } from './types.ts';
 import { isAddressable, isEphemeral, isReplaceable, Kind, tagValue } from './types.ts';
 
@@ -7,6 +6,22 @@ export interface Change {
   removed: string[];
 }
 type Key = string;
+
+/** matchFilters of nostr-tools for one filter that is used many times: lists of hundreds of people are looked up, not walked through. */
+export function matcher(filter: Filter): (e: NostrEvent) => boolean {
+  const ids = filter.ids && new Set(filter.ids);
+  const kinds = filter.kinds && new Set(filter.kinds);
+  const authors = filter.authors && new Set(filter.authors);
+  const tags = Object.entries(filter).flatMap(([k, v]) => (k.startsWith('#') && Array.isArray(v) ? [[k.slice(1), new Set(v as string[])] as const] : []));
+  const { since, until } = filter;
+  return (e) =>
+    !(ids && !ids.has(e.id)) &&
+    !(kinds && !kinds.has(e.kind)) &&
+    !(authors && !authors.has(e.pubkey)) &&
+    !(since && e.created_at < since) &&
+    !(until && e.created_at > until) &&
+    tags.every(([name, values]) => e.tags.some((t) => t[0] === name && values.has(t[1]!)));
+}
 
 export const replaceKey = (kind: number, pubkey: string, d = ''): Key => `r:${kind}:${pubkey}:${d}`;
 export const idKey = (id: string): Key => `i:${id}`;
@@ -26,7 +41,7 @@ export class EventStore {
   private index = new Map<Key, Set<string>>();
   private deleted = new Map<string, Set<string>>();
   private keyWatchers = new Map<Key, Set<() => void>>();
-  private filterWatchers = new Set<{ filters: Filter[]; cb(c: Change): void; added: NostrEvent[]; removed: string[] }>();
+  private filterWatchers = new Set<{ match(e: NostrEvent): boolean; cb(c: Change): void; added: NostrEvent[]; removed: string[] }>();
   private dirtyKeys = new Set<Key>();
   private scheduled = false;
   /** Persistence hook. */
@@ -76,7 +91,7 @@ export class EventStore {
     }
     this.dirtyKeys.add(idKey(e.id));
     for (const t of e.tags) if (t[0] === 'e' && t[1]) this.dirtyKeys.add(refKey(t[1]));
-    for (const w of this.filterWatchers) if (matchFilters(w.filters, e)) w.added.push(e);
+    for (const w of this.filterWatchers) if (w.match(e)) w.added.push(e);
     if (opts.persist !== false) this.onchange?.(e, null);
     if (e.kind === Kind.Delete) this.applyDelete(e);
     this.schedule();
@@ -100,7 +115,7 @@ export class EventStore {
     }
     this.dirtyKeys.add(idKey(id));
     for (const t of e.tags) if (t[0] === 'e' && t[1]) this.dirtyKeys.add(refKey(t[1]));
-    for (const w of this.filterWatchers) if (matchFilters(w.filters, e)) w.removed.push(id);
+    for (const w of this.filterWatchers) if (w.match(e)) w.removed.push(id);
     this.onchange?.(null, id);
     this.schedule();
   }
@@ -167,14 +182,16 @@ export class EventStore {
       pool = best ? lookup(new Set(best.flatMap((s) => [...s]))) : this.events.values();
     }
     const out: NostrEvent[] = [];
-    for (const e of pool) if (matchFilters([filter], e)) out.push(e);
+    const match = matcher(filter);
+    for (const e of pool) if (match(e)) out.push(e);
     out.sort(byNewest);
     return filter.limit === undefined ? out : out.slice(0, filter.limit);
   }
 
   /** Batched per task. Use for lists; prefer watchKey for single things. */
   watch(filters: Filter[], cb: (c: Change) => void): () => void {
-    const w = { filters: filters.map(({ limit: _limit, ...f }) => f), cb, added: [], removed: [] };
+    const tests = filters.map(matcher);
+    const w = { match: (e: NostrEvent) => tests.some((t) => t(e)), cb, added: [], removed: [] };
     this.filterWatchers.add(w);
     return () => this.filterWatchers.delete(w);
   }

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useState } from 'react';
 import { Group, Heading, Screen } from '@/ui';
 import css from './discover.module.css';
 import { useIdeas, useSearch } from './hooks.ts';
@@ -10,12 +10,14 @@ import { SearchField } from './SearchField.tsx';
 export default function DiscoverScreen() {
   const [input, setInput] = useState('');
   const ideas = useIdeas();
-  const found = useSearch(input, ideas);
+  // Going through everyone known here takes longer than a letter may take to appear.
+  const looked = useDeferredValue(input);
+  const found = useSearch(looked, ideas);
   return (
     <Screen title="Discover">
       <SearchField value={input} onChange={setInput} />
       {found.query.type !== 'empty' ? (
-        <SearchResults found={found} input={input} />
+        <SearchResults found={found} input={looked} />
       ) : (
         <>
           {ideas.packs.length > 0 && (

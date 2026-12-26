@@ -11,7 +11,7 @@ The character is built in code with Blender 5.3 used as a Python module, so ever
 | `lib.py` | Materials, sculpting, grooming and render helpers |
 | `rig.py` | Skeleton, animation clips, fur and scarf physics, frame baking |
 | `bake.sh` | Bakes every clip: `./bake.sh .venv/bin/python out` (resumes if stopped) |
-| `pack.py` | Packs frames for the app: `python pack.py out ..` writes `public/mascot/*.webp` and `src/ui/mascot-clips.ts` |
+| `pack.py` | Packs frames for the app: `python pack.py out ..` writes `public/mascot/*.avif` and `src/ui/mascot-clips.ts` |
 | `flock.py` | The 24 default avatars in `public/flock` |
 | `lids.py` | Their closed eyes, `public/flock/lids.webp`, so the ones on the header can blink |
 | `blend/yeti.blend` | The skinned character with its armature and the thumbs-up animation, for posing by hand in Blender |

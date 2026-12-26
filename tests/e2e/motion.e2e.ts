@@ -70,7 +70,7 @@ test('motion: calm motion keeps everything on the ground', async ({ open }) => {
 
 test('motion: a pose plays from its start, however long its pictures take', async ({ open }) => {
   const page = await open({ as: 'sam' });
-  await page.route('**/mascot/puzzled.webp', async (r: any) => {
+  await page.route('**/mascot/puzzled.avif*', async (r: any) => {
     await new Promise((ok) => setTimeout(ok, 700));
     await r.continue();
   });
@@ -264,7 +264,7 @@ test('motion: a clip that cannot be had stops him, and he tries again when conne
     w.refused = 0;
     w.broken = true;
     const get = window.fetch.bind(window);
-    window.fetch = (u, o) => (w.broken && String(u).endsWith('/mascot/idle.webp') ? (w.refused++, Promise.reject(new TypeError('Failed to fetch'))) : get(u, o));
+    window.fetch = (u, o) => (w.broken && String(u).includes('/mascot/idle.avif') ? (w.refused++, Promise.reject(new TypeError('Failed to fetch'))) : get(u, o));
     const raf = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = (f) => (w.frames++, raf(f));
   });

@@ -30,7 +30,7 @@ const give = (i: ImageBitmap | undefined) => {
   tidy(i);
 };
 async function load(clip: Clip): Promise<ImageBitmap> {
-  const r = await fetch(`${import.meta.env.BASE_URL}mascot/${clip}.webp`);
+  const r = await fetch(`${import.meta.env.BASE_URL}mascot/${clip}.avif?v=${info(clip).v}`);
   if (!r.ok) throw new Error(String(r.status));
   // Decoded off the main thread, once. Drawing from an <img> this large decodes it again in the middle of a frame,
   // and asking for a smaller bitmap does the shrinking on the main thread.

@@ -49,23 +49,7 @@
   height: 21.88%;
   background-size: 600% 400%;
   opacity: 0;
-  animation: blink 5s steps(1) infinite;
 }
-@keyframes blink {
-  0%,
-  96% {
-    opacity: 0;
-  }
-  96.5%,
-  99% {
-    opacity: 1;
-  }
-}
-:global([data-calm]) .lids {
-  animation: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lids {
-    animation: none !important;
-  }
+.lids[data-shut] {
+  opacity: 1;
 }

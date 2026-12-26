@@ -30,6 +30,8 @@ export const crypt = new Proxy({} as Ops, {
     return async (...args: unknown[]) => {
       const w = getWorker();
       if (!w) {
+        // Every browser the app runs in has workers. Only tests get here, and this keeps a second copy out of the build.
+        if (import.meta.env.PROD) throw new Error('This browser cannot keep account keys safe. Update it and try again.');
         const { ops } = await import('./ops.ts');
         return (ops[op as keyof Ops] as (...a: unknown[]) => Promise<unknown>)(...args);
       }
