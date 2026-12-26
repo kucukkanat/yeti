@@ -140,3 +140,18 @@
     transform: translateX(100%);
   }
 }
+
+/* On the card, below the edge of the one before. */
+:global([data-beside]) .corner {
+  top: 88px;
+  right: 20px;
+}
+@media (hover: hover) {
+  .switch:hover,
+  .pill:hover {
+    filter: brightness(0.94);
+  }
+}
+:global([data-beside]) .wash {
+  opacity: 0;
+}

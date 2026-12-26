@@ -95,6 +95,9 @@ export function suggestTopics(notes: NostrEvent[], since: number, limit = 6): To
   return [...own, ...rest].slice(0, limit);
 }
 /** Topics for a typed word: what exists around you first, then the word itself. */
+/** True for a topic that is only here because someone typed it. */
+export const isEcho = (t: TopicIdea, ideas: TopicIdea[]) => !t.people.length && !EVERGREEN.includes(t.tag) && !ideas.some((i) => i.tag === t.tag);
+
 export function matchTopics(q: string, ideas: TopicIdea[]): TopicIdea[] {
   const word = fold(q);
   const joined = q.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');

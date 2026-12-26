@@ -4,7 +4,7 @@ import { useStore } from '@/lib/store';
 import { nowSeconds } from '@/lib/time';
 import { client, Kind, useContacts, useEvents, useListsReady, useMe, type NostrEvent } from '@/nostr';
 import { askRelays, lookUpAddress, pickNotes, rankPeople, readQuery, warmUp, type Lookup, type Query } from './search.ts';
-import { choosePacks, countFriends, matchTopics, suggestPeople, suggestTopics, type Pack, type Suggestion, type TopicIdea } from './suggest.ts';
+import { choosePacks, countFriends, isEcho, matchTopics, suggestPeople, suggestTopics, type Pack, type Suggestion, type TopicIdea } from './suggest.ts';
 
 /** Contact lists of the people you follow, for "followed by" counts. */
 function useFriends(): Map<string, number> {
@@ -68,6 +68,8 @@ export interface Results {
   people: string[];
   notes: NostrEvent[];
   topics: TopicIdea[];
+  /** The typed word itself, when it is no topic we know of. Can be opened, but is not a result. */
+  echo?: string;
   lookup?: Lookup;
   /** 'local' means no search relay answered, so only this device was searched. */
   status: 'searching' | 'done' | 'local';
@@ -139,10 +141,13 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
       notes: text.length < 2 ? [] : pickNotes(client.store.query({ kinds: [Kind.Note] }), text, isMuted),
     };
   }, [text, version, remote, follows, ideas.friends]);
+  const matches = text ? matchTopics(text, ideas.topics) : [];
+  const echo = query.type === 'topic' ? undefined : matches.find((t) => isEcho(t, ideas.topics))?.tag;
   return {
     query,
     ...found,
-    topics: text ? matchTopics(text, ideas.topics) : [],
+    topics: matches.filter((t) => t.tag !== echo),
+    ...(echo ? { echo } : {}),
     ...(lookup && lookup.address === address ? { lookup: lookup.result } : {}),
     status,
   };

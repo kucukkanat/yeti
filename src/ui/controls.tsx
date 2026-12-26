@@ -111,6 +111,6 @@ export function InputBar({ value, onChange, onSend, label, placeholder, sendLabe
   );
 }
 
-export const Switch = ({ checked, onChange, label }: { checked: boolean; onChange(v: boolean): void; label: string }) => (
-  <button type="button" role="switch" aria-checked={checked} aria-label={label} className={css['switch']} onClick={() => onChange(!checked)} />
+export const Switch = ({ checked, onChange, label, disabled }: { checked: boolean; onChange(v: boolean): void; label: string; disabled?: boolean }) => (
+  <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} className={css['switch']} onClick={() => onChange(!checked)} />
 );

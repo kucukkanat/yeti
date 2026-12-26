@@ -33,6 +33,9 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   const [bar, setBar] = useState(false);
   const [found, setFound] = useState<string | null>(null);
   const [top, setTop] = useState(0);
+  /** The note chosen with the keyboard. */
+  const [cursor, setCursor] = useState<string>();
+  const cursorRef = useRef<string>(undefined);
   const ids = useMemo(() => items.map((i) => i.id), [items]);
   const view = useRef({ ids: [] as string[], y: 0, height: 800, anchor: undefined as string | undefined, gap: 0, moving: false, touching: false, drift: 0, placed: false, tops: new Map<string, number>() });
   const v = view.current;
@@ -243,15 +246,18 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     if (nearEnd && !state.loadingMore) onMore();
   }, [nearEnd, items.length, state.loadingMore, onMore]);
 
+  const stopFlight = useRef<() => void>(undefined);
   const flyTo = useCallback(
-    (id: string) => {
+    (id: string, greeting = true) => {
       const el = scroller.current;
       const to = layout.top(id);
       if (!el || to === undefined) return;
-      const target = Math.max(0, headerHeight() + to - (layout.indexOf(id) ? 60 : headerHeight()));
+      const first = !layout.indexOf(id);
+      const target = Math.max(0, headerHeight() + to - (first ? headerHeight() : 60));
       const far = target - el.scrollTop;
+      const rowOf = () => list.current?.querySelector<HTMLElement>(`[data-row="${id}"]`);
       const greet = () => {
-        const row = list.current?.querySelector<HTMLElement>(`[data-row="${id}"]`);
+        const row = rowOf();
         const avatar = row?.querySelector<HTMLElement>('[data-part="avatar"]');
         if (avatar) void hop(avatar, 1.2);
       };
@@ -263,14 +269,36 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
       }
       let still = 0;
       let last = -1;
+      let tries = 0;
+      stopFlight.current?.();
       const wait = setInterval(() => {
         still = el.scrollTop === last ? still + 1 : 0;
         last = el.scrollTop;
-        if (still < 2) return;
-        clearInterval(wait);
-        greet();
+        // Longer than it takes to settle the offset from rows measured on the way.
+        if (still < 3) return;
+        // Those rows were not as tall as assumed: aim again from where the note really is.
+        const at = rowOf()?.getBoundingClientRect().top;
+        const off = first ? -el.scrollTop : at === undefined ? target - el.scrollTop : at - el.getBoundingClientRect().top - 60;
+        const room = off > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
+        if (Math.abs(off) > 2 && room > 2 && tries++ < 4) {
+          still = 0;
+          el.scrollTo({ top: el.scrollTop + off, behavior: calm() ? 'instant' : 'smooth' });
+          return;
+        }
+        stop();
+        if (greeting) greet();
       }, 60);
-      setTimeout(() => clearInterval(wait), 3000);
+      // A finger or a wheel takes over.
+      const stop = () => {
+        clearInterval(wait);
+        clearTimeout(limit);
+        el.removeEventListener('pointerdown', stop);
+        el.removeEventListener('wheel', stop);
+      };
+      const limit = setTimeout(stop, 4000);
+      el.addEventListener('pointerdown', stop, { passive: true });
+      el.addEventListener('wheel', stop, { passive: true });
+      stopFlight.current = stop;
     },
     [layout],
   );
@@ -284,9 +312,39 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         el.scrollTo({ top: 0, behavior: calm() ? 'instant' : 'smooth' });
       },
       flyTo,
+      step: (by) => {
+        const now = cursorRef.current ?? place.id;
+        const i = layout.indexOf(now ?? '');
+        // The first press picks the note at the top of the screen.
+        const id = v.ids[Math.max(0, Math.min(v.ids.length - 1, cursorRef.current ? i + by : Math.max(0, i)))];
+        if (!id) return;
+        cursorRef.current = id;
+        setCursor(id);
+        flyTo(id, false);
+      },
+      page: (by) => {
+        const el = scroller.current;
+        el?.scrollBy({ top: by * (el.clientHeight - 120), behavior: calm() ? 'instant' : 'smooth' });
+      },
+      selected: () => cursorRef.current ?? place.id,
     }),
-    [flyTo],
+    [flyTo, layout, place, v],
   );
+  // Reading on with the mouse or a finger puts the keyboard's choice away.
+  useEffect(() => {
+    const el = scroller.current!;
+    const drop = () => {
+      cursorRef.current = undefined;
+      setCursor(undefined);
+    };
+    el.addEventListener('wheel', drop, { passive: true });
+    el.addEventListener('pointerdown', drop, { passive: true });
+    return () => {
+      el.removeEventListener('wheel', drop);
+      el.removeEventListener('pointerdown', drop);
+      stopFlight.current?.();
+    };
+  }, []);
   useCardGestures(scroller, gestures);
   useStretchPull(scroller, content, refresh, {
     stretch: (p) => {
@@ -341,7 +399,7 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
             {items.slice(from, to).map((i) => {
               const y = layout.top(i.id)!;
               return (
-                <div key={i.id} ref={watch} data-row={i.id} className={css['row']} style={{ transform: `translate3d(0,${y}px,0)` }}>
+                <div key={i.id} ref={watch} data-row={i.id} data-chosen={i.id === cursor ? '' : undefined} className={css['row']} style={{ transform: `translate3d(0,${y}px,0)` }}>
                   <div>
                     <Item item={i} />
                   </div>

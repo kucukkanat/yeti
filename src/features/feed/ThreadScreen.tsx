@@ -171,7 +171,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
             </div>
             {content.tokens.length > 0 && (
               <div className={css['words']} data-long={long ? '' : undefined}>
-                <RichText content={content} />
+                <RichText content={content} chips={!long} />
               </div>
             )}
             <Quotes content={content} />

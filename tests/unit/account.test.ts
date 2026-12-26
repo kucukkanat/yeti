@@ -2,7 +2,7 @@ import { npubEncode, nsecEncode } from 'nostr-tools/nip19';
 import { encrypt } from 'nostr-tools/nip49';
 import { describe, expect, it } from 'vitest';
 import { backupFile, backupFileName, findBackup, passwordProblem, suggestPassword } from '@/features/account/backup';
-import { connectionProblem, parseConnections } from '@/features/account/connections';
+import { applyChanges, parseConnections } from '@/features/account/connections';
 import { classify } from '@/features/account/credentials';
 import { choosePacks } from '@/features/account/packs';
 import { squareOf } from '@/features/account/photo';
@@ -133,10 +133,12 @@ describe('connections', () => {
       { url: 'wss://c.example', read: false, write: true },
     ]);
   });
-  it('never leaves someone unable to read or post', () => {
-    expect(connectionProblem([])).toContain('posting');
-    expect(connectionProblem([{ url: 'a', read: false, write: true }])).toContain('reading');
-    expect(connectionProblem([{ url: 'a', read: true, write: true }])).toBeNull();
+  it('shows changes that are still on their way', () => {
+    const list = [{ url: 'a', read: true, write: true }, { url: 'b', read: true, write: true }];
+    expect(applyChanges(list, { a: null, b: { read: false, write: true }, c: { read: true, write: true } })).toEqual([
+      { url: 'b', read: false, write: true },
+      { url: 'c', read: true, write: true },
+    ]);
   });
 });
 

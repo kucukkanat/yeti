@@ -200,7 +200,8 @@ test('feed: a note nobody accepts goes back into the composer', async ({ open, a
   await page.waitForTimeout(500);
   await page.getByLabel('Note text').fill('Please take this');
   await page.getByRole('button', { name: 'Post', exact: true }).click();
-  await until(async () => (await page.getByLabel('Note text').count()) === 1 && (await page.getByLabel('Note text').inputValue()) === 'Please take this', 'text is back');
+  // For a moment the composer that folded away and the new one are both there.
+  await until(async () => (await page.getByLabel('Note text').last().inputValue()) === 'Please take this' && (await page.getByLabel('Note text').count()) === 1, 'text is back');
   await page.getByText('No server accepted this note').waitFor();
   await page.waitForTimeout(500);
   await shot(page, 'feed-refused');

@@ -18,6 +18,8 @@ interface Saved extends NavState {
   v: 1;
   /** Position in history, so we know whether going back stays inside the app. */
   i: number;
+  /** Position where nothing was open above the tabs. */
+  r: number;
 }
 export interface NavConfig {
   tabPaths: Record<TabId, string>;
@@ -25,6 +27,8 @@ export interface NavConfig {
   tabFor(path: string): TabId;
   /** False for unknown addresses. */
   exists(path: string): boolean;
+  /** True for addresses that open as a sheet. */
+  isSheet?(path: string): boolean;
 }
 
 /**
@@ -35,7 +39,11 @@ export class Nav {
   readonly state = createStore<NavState>({ tab: 'home', stack: [] });
   /** True while applying a change the browser animated by itself, such as the iOS edge swipe. */
   instant = false;
+  /** Wide screens show the stack next to the tabs. What is opened from the tabs then takes the place of what was open. */
+  beside = false;
+  private fromTabs = false;
   private index = 0;
+  private root = 0;
   private n = 0;
   private sheets = new Map<string, { node: ReactNode; label: string }>();
   private reselect = new Map<TabId, Set<() => void>>();
@@ -51,6 +59,7 @@ export class Nav {
     const saved = history.state as Saved | null;
     if (saved?.v === 1) {
       this.index = saved.i;
+      this.root = saved.r ?? Math.max(0, saved.i - saved.stack.length);
       // In-memory sheets cannot survive a reload.
       const stack = saved.stack.filter((e) => !e.local);
       this.state.set({ tab: saved.tab, stack });
@@ -83,6 +92,7 @@ export class Nav {
     this.leaving = false;
     if (s?.v !== 1) return;
     this.index = s.i;
+    this.root = s.r;
     const alive = s.stack.filter((x) => !x.local || this.sheets.has(x.key));
     this.instant = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition ?? false;
     const keys = new Set(alive.map((x) => x.key));
@@ -94,8 +104,9 @@ export class Nav {
   private write(how: 'push' | 'replace') {
     if (how === 'push') this.index++;
     const { tab, stack } = this.state.get();
+    if (!stack.length) this.root = this.index;
     const url = href(stack.findLast((e) => !e.local)?.path ?? this.cfg.tabPaths[tab]);
-    const s: Saved = { v: 1, i: this.index, tab, stack };
+    const s: Saved = { v: 1, i: this.index, r: this.root, tab, stack };
     if (how === 'push') history.pushState(s, '', url);
     else history.replaceState(s, '', url);
   }
@@ -109,9 +120,15 @@ export class Nav {
     const { stack } = this.state.get();
     // A double tap must not open the same screen twice.
     if (stack.at(-1)?.path === path && !stack.at(-1)?.local) return;
-    this.instant = false;
-    this.state.set((s) => ({ ...s, stack: [...s.stack, { key: this.key(), path }] }));
-    this.write('push');
+    const swap = this.beside && this.fromTabs && stack.length > 0 && !this.cfg.isSheet?.(path);
+    this.instant = swap;
+    this.state.set((s) => ({ ...s, stack: [...(swap ? [] : s.stack), { key: this.key(), path }] }));
+    this.write(swap ? 'replace' : 'push');
+  };
+  /** Marks what is opened during this event as coming from the tabs underneath. */
+  touchedTabs = () => {
+    this.fromTabs = true;
+    setTimeout(() => (this.fromTabs = false));
   };
   /** Swaps the top screen without animation, for example after signing in. */
   replace = (path: string) => {
@@ -129,6 +146,7 @@ export class Nav {
     this.state.set((s) => ({ ...s, stack: [...s.stack, { key, path: '', local: true }] }));
     this.write('push');
   };
+  isSheet = (path: string) => !!this.cfg.isSheet?.(path);
   sheet = (key: string) => this.sheets.get(key);
 
   back = () => {
@@ -145,7 +163,7 @@ export class Nav {
     const n = this.state.get().stack.length;
     if (!n) return then?.();
     if (then) this.after.push(then);
-    if (this.index >= n) history.go(-n);
+    if (this.index > this.root) history.go(this.root - this.index);
     else {
       this.state.set((s) => ({ ...s, stack: [] }));
       this.write('replace');

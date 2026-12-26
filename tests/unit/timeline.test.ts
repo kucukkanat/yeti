@@ -120,6 +120,33 @@ describe('Timeline', () => {
     expect(texts(t)).toEqual(['old and new', 'old']);
   });
 
+  it('is not held up by a note from the future', async () => {
+    r = await relay();
+    c = makeClient([r.url]);
+    const [a, fast] = [someone(), someone()];
+    r.add(a.sign(1, 'today', [], now() - 100));
+    r.add(fast.sign(1, 'next year', [], now() + 365 * 86400));
+    const t = open(c.timeline('f', { filter: { kinds: [1], authors: [a.pk, fast.pk] } }));
+    await until(() => t.state.get().status === 'ready');
+    expect(texts(t)).toEqual(['today']);
+    // Missed by the live subscription; pulling to refresh finds it.
+    const missed = a.sign(1, 'newer', [], now() - 50);
+    r.events.set(missed.id, missed);
+    await t.refresh();
+    expect(texts(t)).toEqual(['newer', 'today']);
+    expect(t.state.get().newCount).toBe(0);
+  });
+
+  it('gets past a whole page of notes from the future', async () => {
+    r = await relay();
+    c = makeClient([r.url]);
+    const [a, flood] = [someone(), someone()];
+    for (let i = 0; i < 12; i++) r.add(flood.sign(1, `f${i}`, [['t', 'x']], now() + 5000 + i));
+    r.add(a.sign(1, 'here', [['t', 'x']], now() - 100));
+    const t = open(c.timeline('f', { filter: { kinds: [1], '#t': ['x'] }, pageSize: 10 }));
+    await until(() => texts(t).join() === 'here');
+  });
+
   it('hides replies, merges reposts and drops muted people', async () => {
     r = await relay();
     c = makeClient([r.url]);

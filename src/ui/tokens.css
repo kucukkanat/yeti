@@ -36,7 +36,7 @@
   --button-weight: 800;
   --row-h: 72px;
   --bar-h: 66px;
-  --nav-space: 150px;
+  --nav-space: calc(132px + max(18px, var(--safe-bottom)));
   --header-h: 64px;
 }
 :root[data-mode='perched'] {
@@ -64,7 +64,7 @@
   --button-weight: 700;
   --row-h: 60px;
   --bar-h: 60px;
-  --nav-space: 120px;
+  --nav-space: calc(102px + max(18px, var(--safe-bottom)));
   --header-h: 52px;
 }
 
@@ -82,6 +82,7 @@
   --accent: #10162f;
   --on-accent: #ffffff;
   --link: #2447e8;
+  --link-on-tint: #1a35b8;
   --soft: #e3e8f4;
   --on-soft: #10162f;
   --field: #ffffff;
@@ -117,6 +118,7 @@
   --accent: #f1f4ff;
   --on-accent: #10162f;
   --link: #bccaff;
+  --link-on-tint: #bccaff;
   --soft: #2c3663;
   --on-soft: #f1f4ff;
   --field: #232c55;

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { sealedStorage } from '@/nostr/sealed-storage';
 import type { NostrClient } from '@/nostr/client';
-import { wrapEvent } from 'nostr-tools/nip59';
-import { getPublicKey, generateSecretKey } from 'nostr-tools/pure';
+import { encrypt, getConversationKey } from 'nostr-tools/nip44';
+import { createRumor, createSeal, wrapEvent } from 'nostr-tools/nip59';
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure';
 import { crypt } from '@/nostr/crypto';
 import { npubEncode, nsecEncode } from 'nostr-tools/nip19';
 import type { MockRelay } from '../../../tests/mock-relay/relay';
@@ -10,7 +11,7 @@ import { makeClient, relay, sleep, someone, until, type Person } from '../../../
 import { Inbox } from './inbox';
 import { exactPerson, rank } from './people';
 import { isBigEmoji, momentLabel, preview, startsMoment } from './text';
-import { conversationKey, isRequest, keyFor, mergeMessages, rumorId, sortConversations, tooLong, unreadCount, type Conversation, type Message } from './model';
+import { conversationKey, isRequest, keyFor, mergeMessages, missedBy, rumorId, sortConversations, tooLong, unreadCount, type Conversation, type Message } from './model';
 
 const now = () => Math.floor(Date.now() / 1000);
 const msg = (id: string, from: string, at: number, extra: Partial<Message> = {}): Message => ({ id, from, at, ts: at, kind: 14, content: id, tags: [], ...extra });
@@ -124,7 +125,7 @@ describe('inbox', () => {
     const client = makeClient([r.url]);
     await client.session.importSecret(nsecEncode(who.sk));
     await client.start();
-    const inbox = new Inbox(client, who.pk, 60);
+    const inbox = new Inbox(client, who.pk, { retryMs: 60 });
     open.push({ client, inbox });
     await inbox.start();
     return { client, inbox };
@@ -293,6 +294,126 @@ describe('inbox', () => {
     // wrapEvent signs as Eve, whatever the text claims; either way Bob is not blamed.
     expect(texts(a.inbox, bob.pk)).toEqual(['from 2100']);
     expect(getPublicKey(eve)).not.toBe(bob.pk);
+  });
+
+  const wrapFor = (from: Person, to: Person, content: string) => wrapEvent({ kind: 14, created_at: now(), content, tags: [['p', to.pk]] }, from.sk, to.pk);
+
+  it('a forged copy does not keep the genuine envelope out', async () => {
+    const [bad, good] = [await server(), await server()];
+    const [ann, bob] = [someone(), someone()];
+    const list = ann.sign(10050, '', [['relay', bad.url], ['relay', good.url]]);
+    bad.add(list);
+    const a = await signIn(bad, ann);
+    const e = wrapFor(bob, ann, 'genuine');
+    bad.add({ ...e, sig: '0'.repeat(128) });
+    await sleep(200);
+    expect(texts(a.inbox, bob.pk)).toEqual([]);
+    good.add(e);
+    await until(() => texts(a.inbox, bob.pk).join() === 'genuine');
+  });
+
+  /** An envelope with a date of our choosing. */
+  const datedWrap = (from: Person, to: Person, content: string, at: number) => {
+    const seal = createSeal(createRumor({ kind: 14, created_at: now(), content, tags: [['p', to.pk]] }, from.sk), from.sk, to.pk);
+    const sk = generateSecretKey();
+    return { ...finalizeEvent({ kind: 1059, created_at: at, content: encrypt(JSON.stringify(seal), getConversationKey(sk, to.pk)), tags: [['p', to.pk]] }, sk) };
+  };
+
+  it('gets to the bottom of an inbox full of junk, also across a restart', async () => {
+    const r = await server({ maxPage: 40 });
+    const [ann, bob] = [someone(), someone()];
+    hello(r, ann);
+    const junk = generateSecretKey();
+    for (let i = 0; i < 400; i++) r.add({ ...finalizeEvent({ kind: 1059, created_at: now() - 100 - i, content: 'x', tags: [['p', ann.pk]] }, junk) });
+    r.add(datedWrap(bob, ann, 'buried', now() - 40 * 86400));
+    const client = makeClient([r.url]);
+    await client.session.importSecret(nsecEncode(ann.sk));
+    await client.start();
+    // Closed in the first pause: a few pages in, far from the end.
+    const first = new Inbox(client, ann.pk, { pages: 3, pauseMs: 60000 });
+    open.push({ client, inbox: first });
+    await first.start();
+    const saved = async () => (await sealedStorage.list<{ cursors: object; open?: Record<string, unknown> }>(ann.pk, 'dm:state'))[0]?.value;
+    await until(async () => (await saved())?.open?.[r.url]);
+    expect((await saved())!.cursors).toEqual({});
+    await first.stop();
+    expect(texts(first, bob.pk)).toEqual([]);
+    const second = new Inbox(client, ann.pk, { pages: 3, pauseMs: 10 });
+    open.push({ client, inbox: second });
+    await second.start();
+    await until(() => texts(second, bob.pk).join() === 'buried', 15000);
+    await until(async () => { await second.flush(); return Object.keys((await saved())!.cursors).length === 1 && !(await saved())!.open?.[r.url]; });
+  }, 40000);
+
+  it('receives an envelope that waited for days before it was sent', async () => {
+    const r = await server();
+    const [ann, bob] = [someone(), someone()];
+    hello(r, ann);
+    const a = await signIn(r, ann);
+    await until(() => a.inbox.state.get().synced);
+    await sleep(100);
+    await a.inbox.stop();
+    r.add(datedWrap(bob, ann, 'from the mountains', now() - 6 * 86400));
+    const again = new Inbox(a.client, ann.pk);
+    open.push({ client: a.client, inbox: again });
+    await again.start();
+    await until(() => texts(again, bob.pk).join() === 'from the mountains');
+  });
+
+  it('puts a message that waited for hours into a new envelope', async () => {
+    const r = await server();
+    const [ann, bob] = [someone(), someone()];
+    hello(r, ann);
+    hello(r, bob);
+    const a = await signIn(r, ann);
+    await a.inbox.address(bob.pk);
+    await r.stop();
+    await a.inbox.send(bob.pk, 'at last');
+    await until(() => last(a.inbox, bob.pk)!.packed);
+    const wrap = last(a.inbox, bob.pk)!.to![bob.pk]!.wrap!;
+    await a.inbox.stop();
+    // Hours later.
+    const rows = await sealedStorage.list<Message[]>(ann.pk, 'dm:c:');
+    await sealedStorage.put(ann.pk, rows[0]!.key, rows[0]!.value.map((m) => ({ ...m, packed: now() - 9 * 3600 })));
+    const again = new Inbox(a.client, ann.pk);
+    open.push({ client: a.client, inbox: again });
+    await again.start();
+    // Longer than an attempt under way takes to give up.
+    await sleep(1000);
+    await r.start();
+    await until(() => last(again, bob.pk)!.state === 'sent');
+    expect(r.received.map((e) => e.id)).not.toContain(wrap);
+    expect(r.received.filter((e) => e.tags.some((t) => t[1] === bob.pk))).toHaveLength(1);
+  });
+
+  it('says who in a group did not get a message, and tries only them again', async () => {
+    const r = await server();
+    const [ann, bob, cat] = [someone(), someone(), someone()];
+    hello(r, ann);
+    hello(r, bob);
+    const a = await signIn(r, ann);
+    const key = keyFor([bob.pk, cat.pk]);
+    await a.inbox.send(key, 'all of you');
+    await until(() => last(a.inbox, key)!.state === 'sent');
+    expect(missedBy(last(a.inbox, key)!)).toEqual([cat.pk]);
+    hello(r, cat);
+    a.inbox.retry(key, last(a.inbox, key)!.id);
+    await until(() => last(a.inbox, key)!.state === 'sent' && !missedBy(last(a.inbox, key)!).length);
+    const to = (p: Person) => r.received.filter((e) => e.kind === 1059 && e.tags[0]![1] === p.pk).length;
+    expect([to(bob), to(cat)]).toEqual([1, 1]);
+  });
+
+  it('does not tell the relay of the other person who wrote', async () => {
+    const [mine, theirs] = [await server(), await server({ requireAuth: true })];
+    const [ann, bob] = [someone(), someone()];
+    hello(mine, ann);
+    mine.add(bob.sign(10050, '', [['relay', theirs.url]]));
+    const a = await signIn(mine, ann);
+    await a.inbox.send(bob.pk, 'psst');
+    await until(() => last(a.inbox, bob.pk)!.state === 'sent');
+    expect(theirs.authenticated).toHaveLength(1);
+    expect(theirs.authenticated).not.toContain(ann.pk);
+    expect([...theirs.events.values()].map((e) => e.tags[0]![1])).toEqual([bob.pk]);
   });
 
   it('keeps envelopes for later when the signer is away', async () => {

@@ -1,5 +1,4 @@
 import { createStore } from '../lib/store.ts';
-import { Verifier } from './crypto/index.ts';
 import { Database } from './db.ts';
 import { EventStore, idKey, refKey, replaceKey } from './event-store.ts';
 import { Pool } from './pool.ts';
@@ -10,7 +9,9 @@ import { Session } from './session.ts';
 import { Timeline, type TimelineOptions } from './timeline.ts';
 import { Actions } from './actions.ts';
 import type { Filter, NostrEvent } from './types.ts';
-import { isAddressable, isEventShape, isReplaceable, Kind, tagValue } from './types.ts';
+import { isAddressable, isEventShape, isReplaceable, Kind, sameEvent, tagValue } from './types.ts';
+import { crypt, Verifier } from './crypto/index.ts';
+import { OwnLists } from './own-lists.ts';
 
 export interface ClientConfig {
   relays: string[];
@@ -33,6 +34,8 @@ export interface FetchResult {
   answered: string[];
   /** What each relay returned, for paging. */
   pages: Map<string, { count: number; oldest: number }>;
+  /** The genuine ones, whether or not they were news. */
+  events: { event: NostrEvent; url: string }[];
 }
 
 /** Gathers keys for a moment, then handles them together. */
@@ -84,9 +87,11 @@ export class NostrClient {
   private finished = new Set<string>();
   /** Account whose own lists (contacts, mutes, relays) are known. Until it matches, "follows nobody" means "not loaded yet". */
   readonly listsReadyFor = createStore<string | null>(null);
+  readonly own: OwnLists;
 
   private verifier = new Verifier();
-  private checking = new Map<string, Promise<boolean>>();
+  /** Signature checks under way, by id. */
+  private checking = new Map<string, { event: NostrEvent; ok: Promise<boolean> }[]>();
   private asked = new Map<string, number>();
   /** Relay lists being fetched right now. */
   private listing = new Map<string, Promise<void>>();
@@ -103,6 +108,16 @@ export class NostrClient {
       ...config.relayOptions,
       allowLocal: config.allowLocal,
       auth: async (_url, t) => (this.session.account ? (await this.session.signer()).signEvent(t) : null),
+      // Something the previous account wrote can still be on its way after a switch.
+      mayAuth: (e) => e.kind === Kind.GiftWrap || e.pubkey === this.session.pubkey,
+      hideSender: (e) => e.kind === Kind.GiftWrap && tagValue(e, 'p') !== this.session.pubkey,
+      maskedAuth: (_url, t) => crypt.signOnce(t),
+    });
+    let who = this.session.pubkey;
+    this.session.state.subscribe(() => {
+      if (this.session.pubkey === who) return;
+      who = this.session.pubkey;
+      this.pool.signOut();
     });
     this.router = new Router(this.store, {
       defaults: config.relays,
@@ -111,6 +126,8 @@ export class NostrClient {
       health: (u) => this.pool.health(u),
     });
     this.queue = new PublishQueue(this.pool, this.db, undefined, config.retryDelay);
+    this.queue.onaccepted = (e, url) => this.store.markSeen(e.id, url);
+    this.own = new OwnLists(this);
     this.actions = new Actions(this);
     this.store.onchange = (added, removed) => {
       if (added) this.db.save(added, this.session.state.get().accounts.some((a) => a.pubkey === added.pubkey));
@@ -124,30 +141,21 @@ export class NostrClient {
   /** Paints from disk first; resolves when cached data is in memory. Network work starts after. */
   async start(): Promise<void> {
     await this.session.recover();
-    await this.openAccount();
+    // What was deleted stays deleted, also where a relay did not listen. Before anything is fetched.
+    const mine = this.session.state.get().accounts.map((a) => a.pubkey);
+    if (mine.length) await this.loadCached({ kinds: [Kind.Delete], authors: mine, limit: 5000 });
     let last = this.session.pubkey;
     this.session.state.subscribe(() => {
-      if (this.session.pubkey !== last) void this.openAccount();
+      if (this.session.pubkey !== last) void this.own.open();
       last = this.session.pubkey;
     });
+    await this.own.open();
     void this.queue.restore();
     setTimeout(() => void this.db.prune(), 20000);
   }
-  /** Own lists: from disk, then the latest from relays. Runs on start and whenever the account changes. */
-  private async openAccount(): Promise<void> {
-    const me = this.session.pubkey;
-    if (!me) return;
-    const kinds = [Kind.Profile, Kind.Contacts, Kind.Mutes, Kind.RelayList, Kind.DmRelays, Kind.MediaServers];
-    await this.loadCached({ kinds, authors: [me] });
-    const ready = () => {
-      if (this.session.pubkey === me) this.listsReadyFor.set(me);
-    };
-    if (this.session.account?.fresh) return ready();
-    if (this.store.replaceable(Kind.Contacts, me)) ready();
-    void this.fetch(
-      [{ kinds, authors: [me] }],
-      { relays: [...new Set([...this.router.indexers, ...this.router.defaults, ...(this.router.writeRelays(me) ?? []).slice(0, 4)])] },
-    ).then(ready);
+  /** Resolves when everything received so far is in the store. */
+  async settled(): Promise<void> {
+    await Promise.all([...this.checking.values()].flat().map((c) => c.ok));
   }
 
   /** The only way network events get into the store: shape, signature, then add. Resolves true if usable. */
@@ -160,15 +168,19 @@ export class NostrClient {
       const cur = this.store.replaceable(e.kind, e.pubkey, isAddressable(e.kind) ? (tagValue(e, 'd') ?? '') : '');
       if (cur && cur.created_at > e.created_at) return Promise.resolve(true);
     }
-    let p = this.checking.get(e.id);
+    // Copies share one check, but only real copies: a forgery under the same id must not speak for the original.
+    const underway = this.checking.get(e.id) ?? [];
+    let p = underway.find((c) => sameEvent(c.event, e))?.ok;
     if (!p) {
       p = this.verifier.check(e).then((ok) => {
-        this.checking.delete(e.id);
+        const rest = (this.checking.get(e.id) ?? []).filter((c) => c.event !== e);
+        if (rest.length) this.checking.set(e.id, rest);
+        else this.checking.delete(e.id);
         if (ok) this.store.add(e);
         if (ok && (e.kind === Kind.Repost || e.kind === Kind.GenericRepost) && e.content) this.ingestEmbedded(e);
         return ok;
       });
-      this.checking.set(e.id, p);
+      this.checking.set(e.id, [...underway, { event: e, ok: p }]);
     }
     return p.then((ok) => {
       if (ok && url) this.store.markSeen(e.id, url);
@@ -190,11 +202,12 @@ export class NostrClient {
       const jobs: Promise<unknown>[] = [];
       const answered: string[] = [];
       const pages: FetchResult['pages'] = new Map();
+      const events: FetchResult['events'] = [];
       const sub = this.pool.subscribe(this.requests(filters, opts), {
         onevent: (e, url) => {
           const p = pages.get(url) ?? { count: 0, oldest: Infinity };
           pages.set(url, { count: p.count + 1, oldest: Math.min(p.oldest, e.created_at) });
-          jobs.push(this.ingest(e, url));
+          jobs.push(this.ingest(e, url).then((ok) => ok && events.push({ event: e, url })));
         },
         oneose: (url, ok) => {
           if (ok) answered.push(url);
@@ -203,7 +216,7 @@ export class NostrClient {
           queueMicrotask(() => sub.close());
           void Promise.all(jobs).then(() => {
             this.store.flush();
-            resolve({ answered, pages });
+            resolve({ answered, pages, events });
           });
         },
       });
@@ -215,6 +228,7 @@ export class NostrClient {
     const jobs: Promise<unknown>[] = [];
     const answered: string[] = [];
     const pages: FetchResult['pages'] = new Map();
+    const events: FetchResult['events'] = [];
     let ready = false;
     const sub = this.pool.subscribe(this.requests(filters, opts), {
       onevent: (e, url) => {
@@ -222,7 +236,7 @@ export class NostrClient {
         if (ready) return;
         const p = pages.get(url) ?? { count: 0, oldest: Infinity };
         pages.set(url, { count: p.count + 1, oldest: Math.min(p.oldest, e.created_at) });
-        jobs.push(job);
+        jobs.push(job.then((ok) => ok && events.push({ event: e, url })));
       },
       oneose: (url, ok) => {
         if (ok) answered.push(url);
@@ -231,7 +245,7 @@ export class NostrClient {
         ready = true;
         void Promise.all(jobs).then(() => {
           this.store.flush();
-          opts.onready?.({ answered, pages });
+          opts.onready?.({ answered, pages, events });
         });
       },
     });
@@ -309,7 +323,8 @@ export class NostrClient {
     await this.fetch([{ ids: missing }], { relays });
   }
   private async loadStats(ids: string[]) {
-    const kinds = [Kind.Note, Kind.Repost, Kind.Reaction, Kind.GenericRepost];
+    // Deletions too: not every relay acts on them.
+    const kinds = [Kind.Note, Kind.Repost, Kind.Reaction, Kind.GenericRepost, Kind.Delete];
     await this.loadCached({ kinds, '#e': ids });
     // Replies and likes are delivered to the author's inbox relays.
     const byRelay = new Map<string, Set<string>>(this.router.defaults.map((u) => [u, new Set(ids)]));
@@ -390,6 +405,7 @@ export class NostrClient {
   async destroy(): Promise<void> {
     for (const t of this.timelines.values()) t.stop();
     for (const b of [this.people, this.events, this.stats]) b.clear();
+    this.own.close();
     this.queue.stop();
     this.pool.destroy();
     await this.db.close();

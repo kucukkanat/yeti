@@ -79,7 +79,8 @@ export class Slide {
     this.set(this.away);
   }
   private get away() {
-    return this.size + (this.axis === 'y' ? 40 : 0);
+    // A dialog in the middle of a wide screen has further to go than its own height.
+    return this.axis === 'x' ? this.size : ((this.el.offsetParent as HTMLElement | null)?.offsetHeight ?? this.size + this.el.offsetTop) - this.el.offsetTop + 40;
   }
 
   /** Jump, no animation. */

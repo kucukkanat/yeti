@@ -14,5 +14,6 @@ export type { NoteStats, NostrClient } from './client.ts';
 export type { NoteDraft, ProfileFields } from './actions.ts';
 export type { Timeline, TimelineItem, TimelineOptions, TimelineState } from './timeline.ts';
 export type { ThreadState } from './thread.ts';
+export type { Backup } from './own-lists.ts';
 export type { Delivery } from './publish-queue.ts';
 export { mediaServers, uploadBlob, type Uploaded, type UploadOptions } from './blossom.ts';

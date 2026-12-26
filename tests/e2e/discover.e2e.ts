@@ -112,3 +112,11 @@ test('discover topic', async ({ open, shot, a }) => {
   await empty.getByText('Quiet in here').waitFor();
   await shot(empty, 'topic-empty');
 });
+
+test('discover search that finds nothing says so', async ({ open, shot }) => {
+  const page = await open({ as: 'sam', path: '/search?q=zzqq' });
+  await page.getByText('No people or topics match. Try a shorter word.').waitFor();
+  await shot(page, 'search-nothing');
+  await page.getByRole('link', { name: 'Open #zzqq' }).click();
+  await page.locator('section[aria-label="Topic"]').getByText('Quiet in here').waitFor();
+});

@@ -1,17 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { nav } from '@/app';
-import { client, useRelayStatuses } from '@/nostr';
+import { client, useListsTrouble, useRelayStatuses } from '@/nostr';
 import { Button, Footnote, Group, Heading, Icon, IconButton, Row, Screen, Switch, TextField, toast, toastError, useScreen } from '@/ui';
 import { haptic, move } from '@/ui/motion';
 import css from './account.module.css';
-import { hostOf, ping, saveConnections, useConnections, type Connection } from './connections.ts';
+import { hostOf, ping, changeConnection, useConnections, type Connection } from './connections.ts';
 
 type Health = number | null | undefined;
 const speed = (ms: number) => (ms < 400 ? 'Working, fast' : ms < 1500 ? 'Working' : 'Working, slow');
 const uses = (c: Connection) => (c.read && c.write ? '' : c.read ? ' Only for reading.' : ' Only for posting.');
 
 export default function ConnectionsScreen() {
-  const { list, own } = useConnections();
+  const { list, own, ready } = useConnections();
+  const silent = useListsTrouble()?.silent ?? [];
   const statuses = useRelayStatuses();
   const [health, setHealth] = useState<Record<string, Health>>({});
   const urls = list.map((c) => c.url).join(' ');
@@ -31,7 +32,7 @@ export default function ConnectionsScreen() {
   };
   const others = Object.entries(statuses).filter(([u, s]) => s === 'open' && !list.some((c) => c.url === u)).length;
   const missing = client.router.defaults.filter((u) => !list.some((c) => c.url === u));
-  const add = (url: string) => saveConnections([...list, { url, read: true, write: true }]);
+  const add = (url: string) => changeConnection(url, { read: true, write: true });
 
   return (
     <Screen title="Connections">
@@ -45,15 +46,21 @@ export default function ConnectionsScreen() {
             start={<span className={css['light']} data-state={stateOf(c.url)} aria-hidden="true" />}
             title={hostOf(c.url)}
             sub={text(c)}
-            end={<Icon name="more" size={22} />}
-            onClick={() => nav.present(<ConnectionSheet url={c.url} />, 'Connection')}
+            {...(ready ? { end: <Icon name="more" size={22} />, onClick: () => nav.present(<ConnectionSheet url={c.url} />, 'Connection') } : {})}
           />
         ))}
       </Group>
-      {!own && <Footnote>These are the standard ones. Change anything and the list becomes yours.</Footnote>}
-      <Heading>Add one</Heading>
-      <Add has={(url) => list.some((c) => c.url === url)} add={add} />
-      {missing.length > 0 && (
+      {!ready && (
+        <Footnote>
+          <span role="status">
+            {silent.length ? `Your own list may be on ${silent.map(hostOf).join(', ')}, which does not answer. You can make changes once it does.` : 'Looking for your own list.'}
+          </span>
+        </Footnote>
+      )}
+      {ready && !own && <Footnote>These are the standard ones. Change anything and the list becomes yours.</Footnote>}
+      {ready && <Heading>Add one</Heading>}
+      {ready && <Add has={(url) => list.some((c) => c.url === url)} add={add} />}
+      {ready && missing.length > 0 && (
         <Group>
           {missing.map((url) => (
             <Row
@@ -152,12 +159,12 @@ function ConnectionSheet({ url }: { url: string }) {
   if (!c) return <Screen title={hostOf(url)}>{null}</Screen>;
   const change = (p: Partial<Connection>) => {
     haptic();
-    saveConnections(list.map((x) => (x.url === url ? { ...x, ...p } : x))).catch(toastError);
+    changeConnection(url, { read: c.read, write: c.write, ...p }).catch(toastError);
   };
   const remove = () => {
-    const before = list;
-    saveConnections(list.filter((x) => x.url !== url)).then(
-      () => toast(`Removed ${hostOf(url)}`, { action: { label: 'Undo', run: () => void saveConnections(before).catch(toastError) } }),
+    const { read, write } = c;
+    changeConnection(url, null).then(
+      () => toast(`Removed ${hostOf(url)}`, { action: { label: 'Undo', run: () => void changeConnection(url, { read, write }).catch(toastError) } }),
       toastError,
     );
     close();

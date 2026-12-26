@@ -1,4 +1,4 @@
-import { createElement, Suspense, useEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { createElement, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { links } from '../lib/links.ts';
 import { useStore } from '../lib/store.ts';
 import { useMe } from '../nostr/hooks.ts';
@@ -6,6 +6,11 @@ import { client } from '../nostr/instance.ts';
 import { NavigateContext, PresentContext, ScreenContext, type ScreenInfo } from '../ui/screen-context.ts';
 import { Stack, type StackEntry } from '../ui/Stack.tsx';
 import { TabBar } from '../ui/TabBar.tsx';
+import { EmptyState } from '../ui/List.tsx';
+import { APP_NAME } from '../config-static.ts';
+import { useWide } from '../ui/useWide.ts';
+import { readKey, runShortcut } from './shortcuts.ts';
+import { ShortcutSheet } from './ShortcutSheet.tsx';
 import { Toaster } from '../ui/Toast.tsx';
 import { useBadges } from './badges.ts';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
@@ -39,8 +44,10 @@ function TabPane({ id, active, visible }: { id: TabId; active: boolean; visible:
   );
 }
 
+const showKeys = () => nav.present(<ShortcutSheet />, 'Keyboard shortcuts');
+
 /** Tabs stay mounted after their first visit, which is what keeps their scroll position. */
-function Tabs({ tab, covered }: { tab: TabId; covered: boolean }) {
+function Tabs({ tab, covered, wide, empty }: { tab: TabId; covered: boolean; wide: boolean; empty: boolean }) {
   const [visited, setVisited] = useState<TabId[]>([tab]);
   if (!visited.includes(tab)) setVisited([...visited, tab]);
   const badges = useBadges();
@@ -52,9 +59,19 @@ function Tabs({ tab, covered }: { tab: TabId; covered: boolean }) {
       <TabBar
         items={TABS.map((t) => ({ ...t, ...(badges[t.id] ? { badge: badges[t.id]! } : {}) }))}
         current={tab}
+        rail={wide}
+        title={APP_NAME}
+        onHelp={showKeys}
         onPick={(id) => nav.switchTab(id as TabId)}
         onCompose={() => nav.push(links.compose())}
       />
+      {wide && empty && (
+        <aside className={css['aside']} aria-label="Open note">
+          <EmptyState pose="idle" title="Nothing open">
+            Pick a note or a person and it shows up here, next to the list.
+          </EmptyState>
+        </aside>
+      )}
     </main>
   );
 }
@@ -107,12 +124,34 @@ export function Shell() {
   }, []);
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !e.defaultPrevented && nav.state.get().stack.length) nav.back();
+    const press = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      if (e.key === 'Escape') {
+        if (nav.state.get().stack.length) nav.back();
+        return;
+      }
+      // Behind a sheet nothing else is in use.
+      const last = nav.state.get().stack.at(-1);
+      if (!me || (last && (last.local || nav.isSheet(last.path)))) return;
+      const target = e.target instanceof Element ? e.target : null;
+      const id = readKey(e, target, !!target?.closest('[data-layer]'));
+      if (!id || id === 'back') return;
+      nav.touchedTabs();
+      if (id === 'compose') nav.push(links.compose());
+      else if (id === 'help') showKeys();
+      else if (id === 'search') nav.push(links.search(''));
+      else if (!runShortcut(id)) return;
+      e.preventDefault();
     };
-    addEventListener('keydown', esc);
-    return () => removeEventListener('keydown', esc);
-  }, []);
+    addEventListener('keydown', press);
+    return () => removeEventListener('keydown', press);
+  }, [me]);
+
+  // Before the first step into the app there is only one thing to look at.
+  const wide = useWide() && !!me;
+  useLayoutEffect(() => {
+    nav.beside = wide;
+  }, [wide]);
 
   const entries = useMemo<StackEntry[]>(
     () =>
@@ -128,13 +167,13 @@ export function Shell() {
       }),
     [stack],
   );
-  const covered = stack.length > 0;
+  const covered = wide ? entries.some((e) => e.presentation === 'sheet') : stack.length > 0;
   return (
     <NavigateContext value={nav.push}>
       <PresentContext value={nav.present}>
-      <div className={css['app']}>
+      <div className={css['app']} data-beside={wide ? '' : undefined} data-guest={me ? undefined : ''}>
         {/* Tabs are keyed by account: another person's app starts clean. */}
-        <Stack base={me ? <Tabs key={me} tab={tab} covered={covered} /> : <Welcome covered={covered} />} entries={entries} onPop={nav.back} instant={nav.instant} />
+        <Stack base={me ? <Tabs key={me} tab={tab} covered={covered} wide={wide} empty={!entries.some((e) => e.presentation === 'push')} /> : <Welcome covered={covered} />} entries={entries} onPop={nav.back} instant={nav.instant} beside={wide} onBaseClick={nav.touchedTabs} />
         <Toaster />
       </div>
       </PresentContext>

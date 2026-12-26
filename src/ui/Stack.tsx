@@ -19,6 +19,10 @@ interface Props {
   onPop(): void;
   /** Skip the animation for the change being rendered (the browser already animated it). */
   instant?: boolean;
+  /** Wide screens: pushed screens have a place of their own next to the base, which stays in use. */
+  beside?: boolean;
+  /** Something in the base was clicked. */
+  onBaseClick?(): void;
 }
 type Rendered = StackEntry & { exiting?: boolean };
 
@@ -26,7 +30,7 @@ type Rendered = StackEntry & { exiting?: boolean };
  * Screens sliding over each other. Interruptible at every point: a finger can catch a screen while it
  * moves, and pushing or popping mid-flight continues from the current position.
  */
-export function Stack({ base, entries, onPop, instant = false }: Props) {
+export function Stack({ base, entries, onPop, instant = false, beside = false, onBaseClick }: Props) {
   const [shown, setShown] = useState<Rendered[]>(entries);
   const [seen, setSeen] = useState(entries);
   if (seen !== entries) {
@@ -81,11 +85,17 @@ export function Stack({ base, entries, onPop, instant = false }: Props) {
     mounted.current = true;
   }, [shown, instant, remove]);
 
+  // Going wide or narrow with something open: put back what a slide had moved aside.
+  useLayoutEffect(() => {
+    if (!beside) return;
+    for (const el of [baseRef.current, ...[...slides.current.values()].map((s) => s.el)]) if (el) el.style.visibility = el.style.transform = '';
+  }, [beside]);
+
   const top = entries.at(-1);
 
   return (
     <div className={css['stack']}>
-      <div ref={baseRef} className={css['base']} inert={entries.length > 0}>
+      <div ref={baseRef} className={css['base']} inert={beside ? entries.some((e) => e.presentation === 'sheet') : entries.length > 0} onClickCapture={onBaseClick}>
         {base}
       </div>
       {shown.map((e) => (
@@ -101,6 +111,7 @@ export function Stack({ base, entries, onPop, instant = false }: Props) {
             slides.current.set(e.key, slide);
           }}
           below={() => {
+            if (beside) return null;
             // The nearest full screen underneath, ignoring sheets and screens that are leaving.
             const list = shown.filter((x) => !x.exiting || x.key === e.key);
             for (let i = list.findIndex((x) => x.key === e.key) - 1; i >= 0; i--) {
@@ -180,7 +191,7 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
   const inert = !p.top || exiting;
   if (!sheet)
     return (
-      <section ref={el} className={`${css['push']} ${entry.exiting ? css['exiting'] : ''}`} inert={inert} tabIndex={-1} aria-label={entry.label} style={{ outline: 'none' }}>
+      <section ref={el} data-layer="" className={`${css['push']} ${entry.exiting ? css['exiting'] : ''}`} inert={inert} tabIndex={-1} aria-label={entry.label} style={{ outline: 'none' }}>
         {entry.node}
       </section>
     );

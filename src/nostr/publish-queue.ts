@@ -28,6 +28,8 @@ export class PublishQueue {
   /** Delivery state per event id for events sent in this session or still queued. */
   readonly deliveries = createStore<Readonly<Record<string, Delivery>>>({});
   /** Called once when every relay has refused or given up. */
+  /** Called for each relay that took an event. */
+  onaccepted?: (event: NostrEvent, url: string) => void;
   onfailed?: (event: NostrEvent, reason: string) => void;
 
   constructor(
@@ -62,6 +64,15 @@ export class PublishQueue {
     this.mark(job.id, 'sending');
     await this.db.putJob(job);
     this.kick();
+  }
+
+  /** Takes back something that no relay has accepted yet. Returns false when it is too late. */
+  async cancel(id: string): Promise<boolean> {
+    const job = this.jobs.get(id);
+    if (job?.accepted.length) return false;
+    this.jobs.delete(id);
+    await this.db.deleteJob(id);
+    return true;
   }
 
   get pendingCount() {
@@ -102,6 +113,7 @@ export class PublishQueue {
         if (r.ok) {
           delete job.pending[url];
           job.accepted.push(url);
+          this.onaccepted?.(job.event, url);
           this.mark(job.id, 'sent');
         } else {
           const attempts = (job.pending[url] ?? 0) + 1;

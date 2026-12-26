@@ -109,7 +109,7 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 | `Heading`, `Group`, `Row`, `Dot`, `Footnote` | Lists: cards in one mode, ruled rows in the other. `Row` takes start, title, sub, end, to or onClick, clip, danger |
 | `EmptyState`, `Spinner`, `Mascot pose` | Poses: idle, wave, search, sleep, shrug, carry |
 | `Avatar pubkey size perched`, `Name pubkey` | Loads the profile itself |
-| `RichText content inherit interactive` | Give it `parseContent(event)`. Quotes are not drawn by it; `NoteRow` draws them |
+| `RichText content inherit interactive chips` | Give it `parseContent(event)`. Quotes are not drawn by it; `NoteRow` draws them |
 | `MediaGrid media onOpen fill` | Reserves space, blurhash, up to five items |
 | `NoteRow note repostedBy actions`, `NoteActions note onReply more` | Any list of notes. Rows carry the menu (quote, share, mute, delete) and open a reply on the note's own screen |
 | `Quotes`, `QuoteCard`, `FoldedText`, `like()`, `repost()`, `celebrate()` | Pieces of a note, with the same motion everywhere |
@@ -130,6 +130,10 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 - `hop(el)`, `wobble(el)`, `burst(x, y, colors)`, `haptic('tick' | 'success')`, `<Count value={n} />`.
 - `calm()` is true for reduced motion and for the Calm motion setting. The kit already respects it.
 
+**Wide screens.** From 1000 px and once signed in, `.app` has `data-beside`: a menu with words (`TabBar rail`), the tab, and pushed screens in a column of their own. It is one tree with other CSS, so resizing keeps everything open. Tabs stay in use beside a pushed screen, and what is opened from them replaces what was open (`nav.beside`). Sheets become dialogs. Style for it with `:global([data-beside])`; `useWide()` is for the shell.
+
+**Keys** (`src/app/shortcuts.ts`): `KEYS` drives both the handler and the "?" sheet. A screen offers actions with `useShortcuts({ next, like, ... }, active)` from `@/app`.
+
 **Keyboard.** `--kb` is the height of the keyboard and `[data-keyboard]` is set on `<html>` while it is open. `Screen` already uses it. iOS only opens the keyboard when focus happens inside the tap itself, so an input on a screen that has just been pushed may need a second tap there.
 
 ## Data (`@/nostr`)
@@ -138,7 +142,7 @@ All events in the store are verified. Treat their content as hostile anyway: ren
 
 | Hook | Returns |
 | --- | --- |
-| `useMe()`, `useAccount()`, `useSession()` | Pubkey or null; account with `kind`, `backedUp`, `fresh`; all accounts |
+| `useMe()`, `useAccount()`, `useSession()` | Pubkey or null; account with `kind`, `backedUp`; all accounts |
 | `useProfile(pubkey)` | Always printable `name`, plus `named`, `about`, `picture`, `address`, ... Loads in batches |
 | `useTimeline(key, { filter, replies, accept, hints } \| null)` | `{ timeline, state }`, see below |
 | `useThread(id, hints, author)` | `{ focus, ancestors, replies: [{ event, depth, parentId }], status }`, live |
@@ -147,6 +151,7 @@ All events in the store are verified. Treat their content as hostile anyway: ren
 | `useNoteStats(id)` | `{ replies, reposts, likes, liked, reposted }`, optimistic |
 | `useContacts(pubkey?)`, `useIsFollowing(pubkey)`, `useIsMuted(pubkey)` | Optimistic |
 | `useListsReady()` | False until own lists are known. Do not say "you follow nobody" before that |
+| `useOwnKnown(kind)`, `useListsTrouble()` | Whether it is certain that an own list exists or not; what keeps the lists from loading |
 | `useReplaceable(kind, pubkey, d)` | Latest version in memory, does not fetch |
 | `useRelayStatuses()`, `useDelivery(eventId)` | idle, connecting, open or waiting by URL; sending, sent or failed |
 
@@ -161,19 +166,27 @@ post({ content, replyTo, quote, imeta })    // adds reply, mention, quote and to
 setLiked(event, on)  setReposted(event, on)  remove([events])
 follow([pubkeys])  unfollow([pubkeys])  setMuted(pubkey, on)
 updateProfile({ display_name, about, ... }) // merges; '' clears a field
-setRelays([{ url, read, write }])  setDmRelays([urls])  announceNewAccount()
+changeRelay(url, { read, write } | null)  changeDmRelay(url, on)  turnOnMessages()  announceNewAccount()
 editList(kind, (tags) => tags, content?)    // for any other list of the person's own
+restoreList(event)                          // an earlier version, from client.own.backups(kind)
 publish({ kind, tags, content })            // anything else
 send(event, relays?)                        // already signed and not ours to show, such as gift wraps
 ```
 
-Always change replaceable lists through `editList` or a method built on it. It confirms the current version with a relay first, so follows made in another app are not wiped, and it rejects when offline.
+Always change replaceable lists through `editList` or a method built on it, and describe the change instead of sending a whole list a screen happens to show. The change is applied to the current version (`src/nostr/own-lists.ts`):
+
+- The person's write relays are looked up first, then asked together with the defaults and indexers. While a live subscription on all of them is up to date, no question is needed.
+- "No such list" counts only when every write relay has really answered. With only a local copy, most of them must have. Otherwise the edit is refused with a message that names who did not answer.
+- The version being replaced is kept on the device (last three).
+- An action belongs to the account that started it. It stops if another account is in use by the time it could be signed.
+
+Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not the same as empty.
 
 **Session**, on `client.session`: `createAccount()`, `importSecret(nsec)`, `importBackup(ncryptsec, password)`, `addExternal(signer, data)`, `switchTo(pubkey)`, `signOut()`, `exportBackup(password)`, `exportSecret()`, `markBackedUp()`, `signer()`. NIP-49 takes a second or two; show progress. For a browser extension: `openSigner()` from `@/nostr/signers/nip07`, then `addExternal`.
 
 **Signers** implement `Signer` in `src/nostr/signers/types.ts`. local, nip07 and nip46 work. nip46 also exports `connectBunker(link)` and `invite(relays)`; its session key stays in the crypto worker (`crypt.createSessionKey(id)`). `tests/mock-relay/signer.ts` is a remote signer for tests.
 
-**Private messages.** `wrapMessage(signer, { content, tags, created_at }, recipients)` returns the rumor and one wrap per person, sender included. Deliver each with `actions.send(wrap.event)`; it routes to that person's kind 10050 relays. An empty target list means they cannot receive messages: check `client.router.dmInbox(pubkey)` first (`client.needPerson(pubkey)` loads it). `unwrapMessages(signer, wraps)` checks signatures and authorship. Gift wrap timestamps are blurred by up to two days, so query with a `since` at least that much earlier. Keep decrypted text only in `sealedStorage` (encrypted, per account, removed on sign out), never in `client.db`.
+**Private messages.** `wrapMessage(signer, { content, tags, created_at }, recipients)` returns the rumor and one wrap per person, sender included. Deliver each with `actions.send(wrap.event)`; it routes to that person's kind 10050 relays. An empty target list means they cannot receive messages: check `client.router.dmInbox(pubkey)` first (`client.needPerson(pubkey)` loads it). `unwrapMessages(signer, wraps)` checks signatures and authorship. Gift wrap timestamps are blurred by up to two days, and they may have waited on the sender's phone for days, so query with a `since` two weeks earlier. Wraps for others travel over connections of their own (`Pool`, `hideSender`), which never sign in as the person. Keep decrypted text only in `sealedStorage` (encrypted, per account, removed on sign out), never in `client.db`.
 
 **Lower level**: `client.fetch(filters, { relays, hints })` resolves when every relay has answered; `client.live(filters, { onready })` returns a close function; `client.store.query(filter)`, `client.store.watch(filters, cb)`; `client.loadCached(filter)` brings events from disk; `client.db.get/set(key)` holds small non-private values.
 
@@ -181,6 +194,7 @@ Always change replaceable lists through `editList` or a method built on it. It c
 
 - **Pool** (`pool.ts`, `relay.ts`): connects on demand, closes after 30 s without use, reconnects with jittered backoff and asks only for what it missed. Signs in to a relay (NIP-42) only when the relay insists.
 - **Routing** (`routing.ts`): reads people's notes from the relays they write to, using as few relays as cover everyone twice. Anyone those choices do not lead to a default relay for is also read from two defaults, because many listed relays are gone or refuse strangers. Mentions go to the read relays of whoever is tagged. No list means the default relays. Relay addresses are untrusted: wss only, no private hosts.
+- **Accounts and connections**: after switching accounts, connections that had signed in are replaced. Subscriptions a relay closes are opened again with growing pauses, unless it refused for good.
 - **Ingest** (`client.ts`): shape check, filter check, signature check in the crypto worker, then the store.
 - **Storage** (`db.ts`): events, publish queue and small values in IndexedDB. Notes and reactions are pruned beyond 12,000 rows; own events never are. If storage is blocked the app runs from memory.
 - **Keys** (`crypto/`): private keys live in the worker, sealed at rest with a WebCrypto key that cannot be exported. Pages only see them if someone exports.

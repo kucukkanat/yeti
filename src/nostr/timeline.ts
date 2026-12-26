@@ -1,4 +1,5 @@
 import { createStore } from '../lib/store.ts';
+import { nowSeconds } from '../lib/time.ts';
 import type { FetchResult, NostrClient } from './client.ts';
 import { byNewest, type Change } from './event-store.ts';
 import { isReply } from './threads.ts';
@@ -38,6 +39,12 @@ export interface TimelineState {
   /** True when no relay answered the last request. */
   offline: boolean;
 }
+
+/** Clocks run a little fast here and there. Anything further ahead waits until its time has come. */
+const AHEAD = 300;
+/** Overlap when asking for news, for notes that reached a relay late. */
+const LATE = 120;
+const nowish = () => nowSeconds() + AHEAD;
 
 const originalId = (e: NostrEvent) => (e.kind === Kind.Repost || e.kind === Kind.GenericRepost ? tagValue(e, 'e') : e.id);
 
@@ -108,6 +115,8 @@ export class Timeline {
   }
   private accepts(e: NostrEvent): boolean {
     const o = this.options;
+    // Otherwise one wrong clock sits at the top for good and hides everything newer.
+    if (e.created_at > nowish() && !this.client.local.has(e.id)) return false;
     if (this.client.actions.isMuted(e.pubkey)) return false;
     if (!o.replies && isReply(e)) return false;
     return !o.accept || o.accept(e);
@@ -123,7 +132,7 @@ export class Timeline {
     const { filter } = this.options;
     this.unwatch = this.client.store.watch([filter], (c) => this.changed(c));
     this.unsession ??= this.client.actions.muteVersion.subscribe(() => this.derive());
-    await this.client.loadCached({ ...filter, limit: this.pageSize * 3 });
+    await this.client.loadCached({ ...filter, until: nowish(), limit: this.pageSize * 3 });
     if (run !== this.run) return;
     if (!this.settled) {
       // A single note that another part of the app happened to fetch is not a cached feed: settling on it
@@ -177,7 +186,10 @@ export class Timeline {
       return;
     }
     this.partial = undefined;
-    const edge = this.covered(r);
+    let edge = this.covered(r);
+    // A whole page of notes from the future says nothing about today.
+    const flooded = edge > nowish();
+    if (flooded) edge = nowSeconds();
     const offline = !r.answered.length;
     if (!this.settled) {
       this.settled = true;
@@ -193,6 +205,7 @@ export class Timeline {
     }
     this.state.set((s) => ({ ...s, status: 'ready', offline, end: !offline && !this.gapAt && edge === 0 && this.frontier === 0 }));
     this.derive();
+    if (flooded) void this.loadMore();
   }
 
   /** Below the frontier some relays may have notes we have not seen, so nothing there is shown yet. */
@@ -318,11 +331,13 @@ export class Timeline {
   /** Pull to refresh: asks again and shows whatever is new. */
   async refresh(): Promise<void> {
     const run = this.run;
-    const newest = Math.max(0, ...[...this.shown.values(), ...this.held.values()].map((e) => e.created_at));
-    const r = await this.client.fetch([{ ...this.options.filter, ...(newest ? { since: newest } : {}), limit: this.pageSize }], this.options.hints ? { hints: this.options.hints } : {});
+    const newest = Math.min(nowSeconds(), Math.max(0, ...[...this.shown.values(), ...this.held.values()].map((e) => e.created_at)));
+    const r = await this.client.fetch([{ ...this.options.filter, ...(newest ? { since: newest - LATE } : {}), until: nowish(), limit: this.pageSize }], this.options.hints ? { hints: this.options.hints } : {});
     if (run !== this.run) return;
     const edge = this.covered(r);
     if (edge > newest) this.gapAt = edge;
+    // Also what was in memory already, but not due yet when it arrived.
+    for (const e of this.client.store.query({ ...this.options.filter, since: Math.max(0, newest - LATE) })) if (!this.shown.has(e.id) && this.accepts(e)) this.held.set(e.id, e);
     this.state.set((s) => ({ ...s, offline: !r.answered.length }));
     this.showNew();
   }

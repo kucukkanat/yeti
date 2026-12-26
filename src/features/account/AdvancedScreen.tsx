@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { client, Kind, mediaServers, npub, shortNpub, tagValues, useAccount, useReplaceable, type Account } from '@/nostr';
-import { Button, Footnote, Group, Heading, Icon, Row, Screen, Switch, TextField, toast, toastError, useScreen } from '@/ui';
+import { useEffect, useState } from 'react';
+import { client, Kind, mediaServers, npub, shortNpub, tagValues, useAccount, useMe, useOwnKnown, useReplaceable, type Account, type Backup } from '@/nostr';
+import { ActionSheet, Button, Footnote, Group, Heading, Icon, Row, Screen, Switch, TextField, toast, toastError, useScreen } from '@/ui';
 import { nav } from '@/app';
+import { longTime } from '@/lib/time';
 import { haptic } from '@/ui/motion';
 import css from './account.module.css';
 import { hostOf, useConnections } from './connections.ts';
@@ -29,6 +30,7 @@ function Body({ account }: { account: Account }) {
       </Group>
       <Heading>Message inbox</Heading>
       <Inbox pubkey={account.pubkey} />
+      <Earlier key={`earlier-${account.pubkey}`} />
       <Heading>Media server</Heading>
       <Media key={account.pubkey} />
     </>
@@ -39,31 +41,77 @@ function Body({ account }: { account: Account }) {
 function Inbox({ pubkey }: { pubkey: string }) {
   const event = useReplaceable(Kind.DmRelays, pubkey);
   const { list } = useConnections();
-  const [wanted, setWanted] = useState<string[] | null>(null);
+  const known = useOwnKnown(Kind.DmRelays);
+  const [wanted, setWanted] = useState<Readonly<Record<string, boolean>>>({});
   const stored = event ? [...new Set(tagValues(event, 'relay').flatMap((u) => client.pool.normalize(u) ?? []))] : [];
-  const on = wanted ?? stored;
+  const isOn = (url: string) => wanted[url] ?? stored.includes(url);
   const all = [...new Set([...stored, ...list.map((c) => c.url)])];
   const toggle = async (url: string, value: boolean) => {
-    const next = value ? [...on, url] : on.filter((u) => u !== url);
-    if (!next.length) return toast('Keep at least one, or nobody can message you.');
     haptic();
-    setWanted(next);
+    setWanted((w) => ({ ...w, [url]: value }));
     try {
-      await client.actions.setDmRelays(next);
+      await client.actions.changeDmRelay(url, value);
     } catch (e) {
       toastError(e);
     } finally {
-      setWanted(null);
+      setWanted(({ [url]: _done, ...rest }) => rest);
     }
   };
   return (
     <>
       <Group>
         {all.map((url) => (
-          <Row key={url} title={hostOf(url)} end={<Switch label={`Receive messages at ${hostOf(url)}`} checked={on.includes(url)} onChange={(v) => void toggle(url, v)} />} />
+          <Row key={url} title={hostOf(url)} end={<Switch label={`Receive messages at ${hostOf(url)}`} disabled={!known} checked={isOn(url)} onChange={(v) => void toggle(url, v)} />} />
         ))}
       </Group>
+      {!known && <Footnote>Looking for your own list. You can make changes once it is here.</Footnote>}
       <Footnote>Relays where others drop private messages for you. Two or three is best.</Footnote>
+    </>
+  );
+}
+
+/** The way back when another app, or a slip, made the list of people shorter. */
+function Earlier() {
+  const now = useReplaceable(Kind.Contacts, useMe());
+  const [backups, setBackups] = useState<Backup[]>([]);
+  useEffect(() => {
+    let live = true;
+    void client.own.backups(Kind.Contacts).then((b) => live && setBackups(b));
+    return () => {
+      live = false;
+    };
+  }, [now]);
+  const count = (e: Backup['event']) => new Set(tagValues(e, 'p')).size;
+  if (!backups.length) return null;
+  const restore = async (b: Backup) => {
+    try {
+      await client.actions.restoreList(b.event);
+      haptic('success');
+      toast(`You follow ${count(b.event)} people again`);
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  return (
+    <>
+      <Heading>Earlier follow lists</Heading>
+      <Group>
+        {backups.map((b) => (
+          <Row
+            key={b.event.id}
+            start={<Icon name="person" />}
+            title={count(b.event) === 1 ? '1 person' : `${count(b.event)} people`}
+            sub={`Until ${longTime(b.replacedAt / 1000)}`}
+            onClick={() =>
+              nav.present(
+                <ActionSheet title="Follow these people again" actions={[{ label: `Go back to ${count(b.event)} people`, icon: 'person', run: () => void restore(b) }]} />,
+                'Earlier follow list',
+              )
+            }
+          />
+        ))}
+      </Group>
+      <Footnote>Kept on this device each time the list changes.</Footnote>
     </>
   );
 }

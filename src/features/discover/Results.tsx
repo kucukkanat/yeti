@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { links, pathForEntity } from '@/app';
 import type { Entity } from '@/nostr';
 import { client } from '@/nostr';
-import { EmptyState, Footnote, Group, Heading, NoteRow, Pressable, Quote, Row, Spinner } from '@/ui';
+import { EmptyState, Footnote, Group, Heading, Icon, NoteRow, Pressable, Quote, Row, Spinner } from '@/ui';
 import css from './discover.module.css';
 import type { Results } from './hooks.ts';
 import { Bones, PersonRow, TopicRow } from './parts.tsx';
@@ -12,7 +12,7 @@ const FEW = 5;
 /** What a search found, or how it is going. `found` holds the answer for one input; nothing is remembered between inputs. */
 export function SearchResults({ found, input }: { found: Results; input: string }) {
   const [all, setAll] = useState('');
-  const { query, people, notes, topics, lookup, status } = found;
+  const { query, people, notes, topics, echo, lookup, status } = found;
   if (query.type === 'secret')
     return (
       <EmptyState pose="shrug" title="That is an account key">
@@ -62,7 +62,16 @@ export function SearchResults({ found, input }: { found: Results; input: string 
         </>
       )}
       {waiting && (others.length || notes.length ? <Spinner label="Searching" /> : <Group><Bones rows={3} /></Group>)}
-      {!waiting && nothing && <Footnote>No people or topics match. Try a shorter word.</Footnote>}
+      {!waiting && nothing && (
+        <div role="status">
+          <Footnote>No people or topics match. Try a shorter word.</Footnote>
+        </div>
+      )}
+      {echo && !waiting && (
+        <Group>
+          <Row title={`Open #${echo}`} to={links.topic(echo)} end={<Icon name="forward" size={18} />} />
+        </Group>
+      )}
       {!waiting && status === 'local' && <Footnote>Search is not reachable right now, so this is only what is already on this device.</Footnote>}
     </div>
   );

@@ -3,8 +3,9 @@ import { nowSeconds } from '../lib/time.ts';
 import type { NostrClient } from './client.ts';
 import { parseEntity } from './entities.ts';
 import { replyTags } from './threads.ts';
+import type { Signer } from './signers/types.ts';
 import type { EventTemplate, NostrEvent } from './types.ts';
-import { isHex64, isReplaceable, Kind, tagValues } from './types.ts';
+import { isHex64, isReplaceable, Kind, tagValue, tagValues } from './types.ts';
 
 export interface NoteDraft {
   content: string;
@@ -25,15 +26,19 @@ export class Actions {
   /** Bumps when the set of muted people changes. */
   readonly muteVersion = createStore(0);
   private muted = new Set<string>();
-  private locks = new Map<number, Promise<unknown>>();
-  private checkedAt = new Map<string, number>();
+  /** One edit at a time per account and kind. */
+  private locks = new Map<string, Promise<unknown>>();
   private contactsCache = new WeakMap<NostrEvent, string[]>();
 
   constructor(private readonly client: NostrClient) {
     let off: (() => void) | undefined;
+    let who = client.session.pubkey;
     const follow = () => {
       off?.();
       const me = client.session.pubkey;
+      // What one account was doing means nothing to the next.
+      if (me !== who) this.overlay.set({});
+      who = me;
       off = me ? client.watchReplaceable(Kind.Mutes, me, () => this.computeMutes()) : undefined;
       this.computeMutes();
     };
@@ -51,16 +56,35 @@ export class Actions {
     });
   }
 
+  /**
+   * Who is acting. Ask before the first wait and hand it to publish(): by the time a slow relay or signer
+   * has answered, another account may be in use.
+   */
+  private actor(): { me: string; signer: Promise<Signer> } {
+    const me = this.client.session.pubkey;
+    if (!me) throw new Error('Sign in to do this.');
+    const signer = this.client.session.signer();
+    signer.catch(() => undefined);
+    return { me, signer };
+  }
+  private stillActive(me: string) {
+    if (this.client.session.pubkey !== me) throw new Error('You switched accounts before this was done, so nothing was changed.');
+  }
+
   /** Sign, show locally, queue for relays. */
-  async publish(t: Omit<EventTemplate, 'created_at'> & { created_at?: number }, opts: { relays?: string[] } = {}): Promise<NostrEvent> {
-    const signer = await this.client.session.signer();
+  async publish(t: Omit<EventTemplate, 'created_at'> & { created_at?: number }, opts: { relays?: string[]; as?: Signer } = {}): Promise<NostrEvent> {
+    const signer = opts.as ?? (await this.actor().signer);
+    this.stillActive(signer.pubkey);
     let created_at = t.created_at ?? nowSeconds();
     if (isReplaceable(t.kind)) {
       // Two edits in one second must still have an order.
       const prev = this.client.store.replaceable(t.kind, signer.pubkey);
       if (prev && prev.created_at >= created_at) created_at = prev.created_at + 1;
+      if (prev) await this.client.own.keep(prev);
     }
     const event = await signer.signEvent({ kind: t.kind, created_at, tags: t.tags, content: t.content });
+    // An extension signs for whoever is chosen there.
+    if (event.pubkey !== signer.pubkey) throw new Error('Your signer answered for another account, so nothing was changed.');
     this.client.local.add(event.id);
     this.client.store.add(event);
     this.client.store.flush();
@@ -92,48 +116,56 @@ export class Actions {
     return this.publish({ kind: Kind.Note, content: content.trim(), tags });
   }
 
-  private mine = (kinds: number[], id: string) => {
-    const me = this.client.session.pubkey;
-    return me ? this.client.store.query({ kinds, authors: [me], '#e': [id] }) : [];
-  };
+  private mine = (kinds: number[], id: string, me: string) => this.client.store.query({ kinds, authors: [me], '#e': [id] });
 
   /** Toggles a wanted state and settles to whatever the person tapped last. */
   private busy = new Set<string>();
-  private async toggle(key: string, on: boolean, apply: (on: boolean) => Promise<unknown>) {
+  private async toggle(key: string, on: boolean, apply: (on: boolean, me: string, as: Signer) => Promise<unknown>) {
+    const { me, signer } = this.actor();
     this.set(key, on);
-    if (this.busy.has(key)) return;
-    this.busy.add(key);
+    const job = `${me}:${key}`;
+    if (this.busy.has(job)) return;
+    this.busy.add(job);
     try {
+      const as = await signer;
       for (let want = on; ; want = this.overlay.get()[key]!) {
-        await apply(want);
-        if (this.overlay.get()[key] === want) break;
+        this.stillActive(me);
+        await apply(want, me, as);
+        if (this.client.session.pubkey !== me || this.overlay.get()[key] === want) break;
       }
     } finally {
-      this.busy.delete(key);
-      this.set(key, undefined);
+      this.busy.delete(job);
+      if (this.client.session.pubkey === me) this.set(key, undefined);
     }
   }
 
   setLiked(note: NostrEvent, on: boolean): Promise<void> {
-    return this.toggle(`like:${note.id}`, on, async (want) => {
-      const existing = this.mine([Kind.Reaction], note.id);
+    return this.toggle(`like:${note.id}`, on, async (want, me, as) => {
+      const existing = this.mine([Kind.Reaction], note.id, me);
       if (want && !existing.length)
-        await this.publish({ kind: Kind.Reaction, content: '+', tags: [['e', note.id, this.client.store.seenOn(note.id)[0] ?? '', note.pubkey], ['p', note.pubkey], ['k', String(note.kind)]] });
-      if (!want && existing.length) await this.remove(existing);
+        await this.publish({ kind: Kind.Reaction, content: '+', tags: [['e', note.id, this.client.store.seenOn(note.id)[0] ?? '', note.pubkey], ['p', note.pubkey], ['k', String(note.kind)]] }, { as });
+      if (!want && existing.length) await this.remove(existing, as);
     });
   }
   setReposted(note: NostrEvent, on: boolean): Promise<void> {
-    return this.toggle(`repost:${note.id}`, on, async (want) => {
-      const existing = this.mine([Kind.Repost, Kind.GenericRepost], note.id);
+    return this.toggle(`repost:${note.id}`, on, async (want, me, as) => {
+      const existing = this.mine([Kind.Repost, Kind.GenericRepost], note.id, me);
       if (want && !existing.length)
-        await this.publish({ kind: Kind.Repost, content: JSON.stringify(note), tags: [['e', note.id, this.client.store.seenOn(note.id)[0] ?? '', note.pubkey], ['p', note.pubkey]] });
-      if (!want && existing.length) await this.remove(existing);
+        await this.publish({ kind: Kind.Repost, content: JSON.stringify(note), tags: [['e', note.id, this.client.store.seenOn(note.id)[0] ?? '', note.pubkey], ['p', note.pubkey]] }, { as });
+      if (!want && existing.length) await this.remove(existing, as);
     });
   }
   /** Ask relays to delete the person's own events (NIP-09). */
-  remove(events: NostrEvent[]): Promise<NostrEvent> {
+  async remove(events: NostrEvent[], as?: Signer): Promise<NostrEvent> {
+    const signer = as ?? (await this.actor().signer);
+    const { router, store } = this.client;
+    // The request has to reach every place the originals went to, such as the inboxes of people who were answered.
+    const people = [...new Set(events.flatMap((e) => tagValues(e, 'p')))].filter((p) => !router.list(p)).slice(0, 40);
+    if (people.length) await this.client.loadCached({ kinds: [Kind.RelayList], authors: people });
+    const relays = new Set(router.writeRelays(signer.pubkey)?.slice(0, 8) ?? router.defaults);
+    for (const e of events) for (const u of [...router.publishTargets(e), ...store.seenOn(e.id)]) relays.add(u);
     const kinds = [...new Set(events.map((e) => String(e.kind)))];
-    return this.publish({ kind: Kind.Delete, content: '', tags: [...events.map((e) => ['e', e.id]), ...kinds.map((k) => ['k', k])] });
+    return this.publish({ kind: Kind.Delete, content: '', tags: [...events.map((e) => ['e', e.id]), ...kinds.map((k) => ['k', k])] }, { as: signer, relays: [...relays] });
   }
 
   contactsOf(pubkey: string): string[] {
@@ -174,7 +206,7 @@ export class Actions {
     return this.editPeople(Kind.Mutes, 'mute', [pubkey], on);
   }
   private async editPeople(kind: number, prefix: string, pubkeys: string[], on: boolean) {
-    const me = this.client.session.pubkey;
+    const { me } = this.actor();
     const people = pubkeys.filter((p) => p !== me);
     if (!people.length) return;
     people.forEach((p) => this.set(`${prefix}:${p}`, on));
@@ -185,7 +217,7 @@ export class Actions {
         return tags.filter((t) => t[0] !== 'p' || !people.includes(t[1]!));
       });
     } finally {
-      people.forEach((p) => this.set(`${prefix}:${p}`, undefined));
+      if (this.client.session.pubkey === me) people.forEach((p) => this.set(`${prefix}:${p}`, undefined));
     }
   }
 
@@ -195,60 +227,92 @@ export class Actions {
    * Edits to the same list run one after another.
    */
   editList(kind: number, change: (tags: string[][]) => string[][], content?: string): Promise<NostrEvent | null> {
-    const previous = this.locks.get(kind) ?? Promise.resolve();
-    const run = previous
+    return this.edit(kind, (current) => {
+      const tags = change(current?.tags.map((t) => [...t]) ?? []);
+      if (current ? JSON.stringify(tags) === JSON.stringify(current.tags) && (content === undefined || content === current.content) : !tags.length && !content) return null;
+      return { tags, content: content ?? current?.content ?? '' };
+    });
+  }
+  /** `change` gets the latest version and returns the next one, or null to leave things as they are. */
+  private async edit(kind: number, change: (current: NostrEvent | undefined) => { tags: string[][]; content: string } | null): Promise<NostrEvent | null> {
+    const { me, signer } = this.actor();
+    const lock = `${me}:${kind}`;
+    const run = (this.locks.get(lock) ?? Promise.resolve())
       .catch(() => undefined)
       .then(async () => {
-        const current = await this.latest(kind);
-        const tags = change(current?.tags.map((t) => [...t]) ?? []);
-        if (current && JSON.stringify(tags) === JSON.stringify(current.tags) && (content === undefined || content === current.content)) return null;
-        return this.publish({ kind, tags, content: content ?? current?.content ?? '' });
+        const as = await signer;
+        this.stillActive(me);
+        const current = await this.client.own.latest(kind, me);
+        this.stillActive(me);
+        const next = change(current);
+        return next && this.publish({ kind, ...next }, { as });
       });
-    this.locks.set(kind, run);
+    this.locks.set(lock, run);
     return run;
   }
-  /** The current version of one of the person's own replaceable events, confirmed with at least one relay. */
-  async latest(kind: number): Promise<NostrEvent | undefined> {
-    const { session, router, store } = this.client;
-    const me = session.pubkey;
-    if (!me) throw new Error('Sign in to do this.');
-    const key = `${me}:${kind}`;
-    const recent = Date.now() - (this.checkedAt.get(key) ?? 0) < 10 * 60000;
-    if (!session.account?.fresh && !recent) {
-      const relays = [...new Set([...(router.writeRelays(me) ?? []).slice(0, 4), ...router.indexers, ...router.defaults])];
-      const r = await this.client.fetch([{ kinds: [kind], authors: [me] }], { relays });
-      if (!r.answered.length) throw new Error('You seem to be offline. Try again when you have a connection.');
-      this.checkedAt.set(key, Date.now());
-    }
-    return store.replaceable(kind, me);
+
+  /** Puts an earlier version of a list back. What it replaces is kept as well, so this can be undone the same way. */
+  restoreList(backup: NostrEvent): Promise<NostrEvent | null> {
+    return this.edit(backup.kind, () => ({ tags: backup.tags, content: backup.content }));
   }
 
   /** Merges into the existing profile so fields other apps wrote survive. Pass '' to clear a field. */
-  async updateProfile(fields: ProfileFields): Promise<NostrEvent> {
-    const current = await this.latest(Kind.Profile);
-    let base: Record<string, unknown> = {};
-    try {
-      base = (JSON.parse(current?.content ?? '{}') ?? {}) as Record<string, unknown>;
-    } catch {
-      // Replace an unreadable profile.
-    }
-    const next = { ...base, ...fields };
-    for (const [k, v] of Object.entries(next)) if (v === '') delete next[k as keyof typeof next];
-    return this.publish({ kind: Kind.Profile, content: JSON.stringify(next), tags: current?.tags ?? [] });
+  updateProfile(fields: ProfileFields): Promise<NostrEvent | null> {
+    return this.edit(Kind.Profile, (current) => {
+      let base: Record<string, unknown> = {};
+      try {
+        base = (JSON.parse(current?.content ?? '{}') ?? {}) as Record<string, unknown>;
+      } catch {
+        // Replace an unreadable profile.
+      }
+      const next = { ...base, ...fields };
+      for (const [k, v] of Object.entries(next)) if (v === '') delete next[k as keyof typeof next];
+      return { content: JSON.stringify(next), tags: current?.tags ?? [] };
+    });
   }
-  setRelays(list: { url: string; read: boolean; write: boolean }[]): Promise<NostrEvent | null> {
-    const tags = list.filter((r) => r.read || r.write).map((r) => ['r', r.url, ...(r.read && r.write ? [] : [r.read ? 'read' : 'write'])]);
-    return this.editList(Kind.RelayList, (old) => [...old.filter((t) => t[0] !== 'r'), ...tags]);
+
+  /**
+   * Adds or changes one connection, or removes it with null. Works on the list as it is on relays, never on what
+   * a screen happens to show. Someone without a list of their own starts from the standard ones.
+   */
+  changeRelay(url: string, to: { read: boolean; write: boolean } | null): Promise<NostrEvent | null> {
+    const { router } = this.client;
+    const entry = to && (to.read || to.write) ? ['r', url, ...(to.read && to.write ? [] : [to.read ? 'read' : 'write'])] : null;
+    return this.editList(Kind.RelayList, (tags) => {
+      const base = tags.some((t) => t[0] === 'r') ? tags : [...tags, ...router.defaults.map((u) => ['r', u])];
+      const next = replaceTag(base, (t) => t[0] === 'r' && router.normalize(t[1] ?? '') === url, entry);
+      const { read, write } = router.parse(next) ?? { read: [], write: [] };
+      if (!write.length) throw new Error('Keep at least one connection for posting.');
+      if (!read.length) throw new Error('Keep at least one connection for reading.');
+      return next;
+    });
   }
-  /** Where private messages to this person should be delivered (kind 10050). */
-  setDmRelays(urls: string[]): Promise<NostrEvent | null> {
-    return this.editList(Kind.DmRelays, (old) => [...old.filter((t) => t[0] !== 'relay'), ...urls.map((u) => ['relay', u])]);
+  /** Adds or removes one address where private messages to this person are delivered (kind 10050). */
+  changeDmRelay(url: string, on: boolean): Promise<NostrEvent | null> {
+    const { router } = this.client;
+    return this.editList(Kind.DmRelays, (tags) => {
+      const next = replaceTag(tags, (t) => t[0] === 'relay' && router.normalize(t[1] ?? '') === url, on ? ['relay', url] : null);
+      if (!tagValue({ tags: next }, 'relay')) throw new Error('Keep at least one, or nobody can message you.');
+      return next;
+    });
+  }
+  /** Gives the person somewhere to receive private messages. An existing choice is left alone. */
+  turnOnMessages(): Promise<NostrEvent | null> {
+    const urls = this.client.router.defaults.slice(0, 2);
+    return this.editList(Kind.DmRelays, (tags) => (tagValue({ tags }, 'relay') ? tags : [...tags, ...urls.map((u) => ['relay', u])]));
   }
 
   /** New accounts announce where they can be found. Existing lists are left alone. */
   async announceNewAccount(): Promise<void> {
-    const { router } = this.client;
-    await this.setRelays(router.defaults.map((url) => ({ url, read: true, write: true })));
-    await this.setDmRelays(router.defaults.slice(0, 2));
+    const { defaults } = this.client.router;
+    await this.editList(Kind.RelayList, (tags) => (tagValue({ tags }, 'r') ? tags : [...tags, ...defaults.map((u) => ['r', u])]));
+    await this.turnOnMessages();
   }
+}
+
+/** Swaps the first match for `next`, or adds it at the end, and drops any other match. */
+function replaceTag(tags: string[][], match: (t: string[]) => boolean, next: string[] | null): string[][] {
+  const at = tags.findIndex(match);
+  if (at < 0) return next ? [...tags, next] : tags;
+  return tags.flatMap((t, i) => (i === at && next ? [next] : match(t) ? [] : [t]));
 }

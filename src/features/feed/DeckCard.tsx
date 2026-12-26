@@ -29,7 +29,8 @@ function useFit(note: NostrEvent, height: number) {
         t.toggleAttribute('data-cut', clip);
       };
       if (!f) {
-        const n = note.content.length;
+        // Links are drawn small, so their length does not count.
+        const n = note.content.replace(/https?:\/\/\S+/g, '').length;
         // Skip sizes that cannot work, to save layouts.
         let i = n > 700 ? 4 : n > 380 ? 3 : n > 230 ? 1 : 0;
         put(SIZES[i]!, false);
@@ -55,23 +56,23 @@ function useFit(note: NostrEvent, height: number) {
 }
 
 /** One note, filling the screen. The parent moves `data-part` elements while scrolling. */
-export const DeckCard = memo(function DeckCard({ item, height, index, current }: { item: TimelineItem; height: number; index: number; current: boolean }) {
+export const DeckCard = memo(function DeckCard({ item, height, index, current, shaded }: { item: TimelineItem; height: number; index: number; current: boolean; shaded: boolean }) {
   const note = useEvent(item.id) ?? item.event;
   return (
     <div className={css['slot']} data-slot={index} data-id={item.id} style={{ height, top: index * height }}>
       <div className={css['lift']} data-nudge="">
-        {note ? <Filled note={note} height={height} current={current} {...(item.repost ? { by: item.repost.pubkey } : {})} /> : <div className={`${css['card']} ${css['blank']}`} data-part="card" />}
+        {note ? <Filled note={note} height={height} current={current} shaded={shaded} {...(item.repost ? { by: item.repost.pubkey } : {})} /> : <div className={`${css['card']} ${css['blank']}`} data-part="card" />}
       </div>
     </div>
   );
 });
 
-function Filled({ note, by, height, current }: { note: NostrEvent; by?: string; height: number; current: boolean }) {
+function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: string; height: number; current: boolean; shaded: boolean }) {
   const go = useNavigate();
   const { name } = useProfile(note.pubkey);
   const content = parseContent(note);
   const { body, text, cut } = useFit(note, height);
-  const tint = authorTint(note.pubkey);
+  const tint = authorTint(note.pubkey, shaded);
   return (
     <article className={css['card']} data-part="card" data-note={note.id} data-press="" aria-current={current || undefined} {...tint}>
       <div className={css['glow']} data-part="glow" />
@@ -100,7 +101,7 @@ function Filled({ note, by, height, current }: { note: NostrEvent; by?: string; 
       </div>
       <div ref={body} className={css['body']}>
         <div ref={text} className={css['big']} data-part="text">
-          <RichText content={content} inherit />
+          <RichText content={content} inherit chips />
         </div>
         {cut && (
           <Button look="plain" className={css['rest']} onClick={() => go(links.note(note))}>

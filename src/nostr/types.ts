@@ -56,6 +56,12 @@ export const tagValues = (e: { tags: string[][] }, name: string) =>
 const HEX64 = /^[0-9a-f]{64}$/;
 export const isHex64 = (s: unknown): s is string => typeof s === 'string' && HEX64.test(s);
 
+/** The same id is not enough: a relay can put a real id on something forged. */
+export const sameEvent = (a: NostrEvent, b: NostrEvent) =>
+  a === b ||
+  (a.id === b.id && a.sig === b.sig && a.pubkey === b.pubkey && a.kind === b.kind && a.created_at === b.created_at && a.content === b.content &&
+    JSON.stringify(a.tags) === JSON.stringify(b.tags));
+
 /** Shape check for anything that arrives from a relay. Signature checks happen in the worker. */
 export function isEventShape(e: unknown): e is NostrEvent {
   if (typeof e !== 'object' || e === null) return false;

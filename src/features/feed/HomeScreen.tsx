@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { links, nav } from '@/app';
-import { client, useContacts, useListsReady, useMe, useTimeline, type NostrEvent, type TimelineItem } from '@/nostr';
-import { authorColor, celebrate, EmptyState, haptic, IconButton, like, Link, move, NoteMenu, Pressable, reducedMotion, repost, Screen, setPref, useFeedMode, usePrefs, useTabReselect } from '@/ui';
+import { links, nav, useShortcuts } from '@/app';
+import { client, useContacts, useListsReady, useListsTrouble, useMe, useTimeline, type NostrEvent, type TimelineItem } from '@/nostr';
+import { authorColor, celebrate, EmptyState, haptic, IconButton, like, Link, move, NoteMenu, Pressable, reducedMotion, repost, Screen, setPref, shadeOf, useFeedMode, usePrefs, useScreen, useTabReselect } from '@/ui';
 import { Deck } from './Deck';
 import { Fan, type FanHandle } from './Fan';
 import css from './home.module.css';
@@ -9,6 +9,7 @@ import { RowLayout } from './layout';
 import { morph, snapshot, type Snapshot } from './morph';
 import { Perched } from './Perched';
 import type { FeedView, Place } from './place';
+import { isShaded } from './shade';
 import { Skeleton } from './Skeleton';
 import type { CardGestures } from './useCardGestures';
 
@@ -19,6 +20,7 @@ export default function HomeScreen() {
   const me = useMe();
   const contacts = useContacts();
   const ready = useListsReady();
+  const trouble = useListsTrouble();
   const mode = useFeedMode();
   usePrefs();
   const options = useMemo(() => (me && ready ? { filter: { kinds: [1, 6], authors: [...contacts, me] } } : null), [me, ready, contacts]);
@@ -31,7 +33,8 @@ export default function HomeScreen() {
   const layout = useRef<RowLayout>(undefined);
   layout.current ??= new RowLayout();
   const [current, setCurrent] = useState<TimelineItem>();
-  const [atTop, setAtTop] = useState(true);
+  const [index, setIndex] = useState(0);
+  const atTop = index === 0;
   const [fan, setFan] = useState<{ note: NostrEvent; x: number; y: number }>();
   const fanRef = useRef<FanHandle>(null);
 
@@ -57,7 +60,7 @@ export default function HomeScreen() {
   const onCurrent = useCallback(
     (item: TimelineItem | undefined, index: number) => {
       setCurrent(item);
-      setAtTop(index === 0);
+      setIndex(index);
       if (item) timeline?.setAnchor(item.at);
     },
     [timeline],
@@ -80,6 +83,31 @@ export default function HomeScreen() {
     if (atTop && state.newCount) showNew();
     else view.current?.toTop();
   });
+
+  const chosen = () => client.store.get(view.current?.selected() ?? '');
+  useShortcuts(
+    {
+      next: () => view.current?.step(1),
+      previous: () => view.current?.step(-1),
+      pageDown: () => view.current?.page(1),
+      pageUp: () => view.current?.page(-1),
+      open: () => {
+        const note = chosen();
+        if (note) nav.push(links.note(note));
+      },
+      reply: () => {
+        const note = chosen();
+        if (note) nav.push(`${links.note(note)}?reply=1`);
+      },
+      like: () => {
+        const note = chosen();
+        if (!note) return;
+        const r = root.current?.querySelector(`[data-note="${note.id}"] button[aria-label^="Like"]`)?.getBoundingClientRect();
+        like(note, !client.noteStats(note.id).liked, r && [r.left + 24, r.top + r.height / 2]);
+      },
+    },
+    useScreen().active,
+  );
 
   const lift = (id: string) => root.current?.querySelector<HTMLElement>(`[data-note="${id}"]`)?.closest<HTMLElement>('[data-nudge]');
   const gestures: CardGestures = {
@@ -131,7 +159,8 @@ export default function HomeScreen() {
 
   // The person on screen colours the edges of the app.
   const author = current?.event?.pubkey;
-  const color = author && mode === 'deck' ? authorColor(author)[isDark() ? 'dark' : 'light'] : undefined;
+  const own = author ? authorColor(author) : undefined;
+  const color = own && mode === 'deck' ? (isShaded(items, index) ? shadeOf(own) : own)[isDark() ? 'dark' : 'light'] : undefined;
   useEffect(() => {
     const style = document.documentElement.style;
     if (color) style.setProperty('--feed-tint', color);
@@ -153,7 +182,11 @@ export default function HomeScreen() {
       <h1 className="sr-only">Following</h1>
       <div ref={root} className={css['root']} data-shape={mode}>
         {!items.length ? (
-          state.status === 'loading' ? (
+          !ready && trouble?.offline ? (
+            <Nothing offline alone={false} />
+          ) : !ready && trouble ? (
+            <Unknown servers={trouble.silent} />
+          ) : state.status === 'loading' ? (
             <Skeleton mode={mode} />
           ) : (
             <Nothing offline={state.offline} alone={!contacts.length} />
@@ -199,6 +232,26 @@ function NewPill({ count, onClick }: { count: number; onClick(): void }) {
     <Pressable ref={ref} className={css['pill']} onClick={onClick} aria-live="polite">
       {count > 99 ? '99+' : count} new
     </Pressable>
+  );
+}
+
+/** Who this person follows cannot be found out yet. Saying "nobody" would be wrong. */
+function Unknown({ servers }: { servers: readonly string[] }) {
+  const names = servers.map((u) => u.replace(/^wss?:\/\//, '')).join(', ');
+  return (
+    <div className={css['center']}>
+      <EmptyState
+        pose="shrug"
+        title="Your list has not loaded"
+        action={
+          <Link to={links.connections} className={css['find']}>
+            Check connections
+          </Link>
+        }
+      >
+        The list of people you follow is kept at {names || 'one of your connections'}, and there is no answer from there. We keep trying.
+      </EmptyState>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AUTHOR_COLORS } from '@/ui/colors';
+import { AUTHOR_COLORS, shadeOf } from '@/ui/colors';
 
 const css = readFileSync('src/ui/tokens.css', 'utf8');
 function tokens(mode: string, theme: string) {
@@ -41,10 +41,10 @@ describe.each([['deck', 'light'], ['deck', 'dark'], ['perched', 'light'], ['perc
   it.each(pairs)('%s on %s', (fg, bg) => expect(ratio(parse(t[fg]!), parse(t[bg]!))).toBeGreaterThanOrEqual(4.5));
   if (mode === 'deck')
     it('text, counts and likes on every author colour', () => {
-      for (const c of AUTHOR_COLORS) {
+      for (const c of AUTHOR_COLORS.flatMap((x) => [x, shadeOf(x)])) {
         const tint = theme === 'light' ? c.light : c.dark;
-        for (const f of ['fg', 'muted']) expect(ratio(parse(t[f]!), parse(tint)), `${f} on ${tint}`).toBeGreaterThanOrEqual(4.5);
-        for (const f of ['fg', 'like', 'link']) expect(ratio(parse(t[f]!), over(t['chip']!, tint)), `${f} on chip ${tint}`).toBeGreaterThanOrEqual(4.5);
+        for (const f of ['fg', 'muted', 'link-on-tint']) expect(ratio(parse(t[f]!), parse(tint)), `${f} on ${tint}`).toBeGreaterThanOrEqual(4.5);
+        for (const f of ['fg', 'like', 'link', 'link-on-tint']) expect(ratio(parse(t[f]!), over(t['chip']!, tint)), `${f} on chip ${tint}`).toBeGreaterThanOrEqual(4.5);
       }
     });
 });

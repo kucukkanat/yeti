@@ -27,7 +27,7 @@ const closed = (page: any) => until(async () => (await sheets(page)) === 0, 'bac
 test('journey: a new person posts a picture, is answered, finds someone and writes to them', async ({ open, shot, a }) => {
   const robin = await open();
   await robin.getByRole('button', { name: 'Start' }).tap();
-  await robin.getByRole('button', { name: 'Follow everyone in Makers and menders' }).tap();
+  await robin.getByRole('button', { name: 'Follow all in Makers and menders' }).tap();
   await robin.getByText('You follow 5 people').waitFor();
   await robin.getByRole('button', { name: 'Continue' }).tap();
   await robin.getByLabel('Name', { exact: true }).fill('Robin');

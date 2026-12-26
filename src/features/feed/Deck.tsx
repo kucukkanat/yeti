@@ -5,8 +5,10 @@ import { DeckCard } from './DeckCard';
 import css from './deck.module.css';
 import { keepPlace } from './layout';
 import { takeLanding, type FeedView, type Place } from './place';
+import { isShaded } from './shade';
 import { useCardGestures, type CardGestures } from './useCardGestures';
 import { useStretchPull } from './useStretchPull';
+import { WheelSteps } from './wheel';
 
 interface Props {
   state: TimelineState;
@@ -35,11 +37,17 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
   const shown = useRef(current);
   const placed = useRef(false);
   const pinned = useRef(0);
+  const held = useRef(false);
+  /** Where a step is heading, so that quick steps add up. */
+  const aim = useRef<{ index: number; until: number }>(undefined);
 
-  // The slot is the scroller minus the peek of the next card.
+  // The slot is the scroller minus the peek of the next card and, on wide screens, of the one before.
   useLayoutEffect(() => {
     const el = scroller.current!;
-    const read = () => setHeight(Math.round(el.clientHeight - parseFloat(getComputedStyle(el).scrollPaddingBottom || '0')));
+    const read = () => {
+      const style = getComputedStyle(el);
+      setHeight(Math.round(el.clientHeight - (parseFloat(style.scrollPaddingBottom) || 0) - (parseFloat(style.scrollPaddingTop) || 0)));
+    };
     read();
     const o = new ResizeObserver(read);
     o.observe(el);
@@ -66,6 +74,9 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
         const e = card.querySelector<HTMLElement>(`[data-part="${name}"]`);
         if (e) e.style.translate = settle ? `0 ${(settle * settle * y).toFixed(1)}px` : '';
       };
+      // A waiting card shows its author at the very top; the space for the status bar opens up as it arrives.
+      const who = card.querySelector<HTMLElement>('[data-part="who"]');
+      if (who) who.style.translate = settle ? `0 calc(var(--drop) * ${(1 - settle).toFixed(3)})` : '';
       part('text', 54);
       part('media', 88);
       part('tools', 124);
@@ -80,13 +91,58 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
       if (!el || !height) return;
       const now = Math.round(el.scrollTop / height);
       cancelAnimationFrame(pinned.current);
-      el.style.scrollSnapType = '';
+      // Browsers may stop a trip at a card on the way, so snapping waits until it is over, or until a finger takes hold.
+      el.style.scrollSnapType = 'none';
+      const until = performance.now() + 1500;
+      const watch = () => {
+        if (Math.abs(el.scrollTop - index * height) > 1 && performance.now() < until && !held.current) pinned.current = requestAnimationFrame(watch);
+        else el.style.scrollSnapType = '';
+      };
+      pinned.current = requestAnimationFrame(watch);
       // Long trips start close to the end, so every trip takes about as long.
       if (smooth && !calm() && Math.abs(now - index) > 3) el.scrollTo({ top: (index + Math.sign(now - index) * 3) * height, behavior: 'instant' });
       el.scrollTo({ top: index * height, behavior: smooth && !calm() ? 'smooth' : 'instant' });
     },
     [height],
   );
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const touch = (e: TouchEvent) => (held.current = e.touches.length > 0);
+    const names = ['touchstart', 'touchend', 'touchcancel'] as const;
+    names.forEach((n) => el.addEventListener(n, touch, { passive: true }));
+    return () => names.forEach((n) => el.removeEventListener(n, touch));
+  }, []);
+
+  const step = useCallback(
+    (by: 1 | -1) => {
+      const el = scroller.current;
+      if (!el || !height) return;
+      const now = performance.now();
+      const from = aim.current && aim.current.until > now ? aim.current.index : Math.round(el.scrollTop / height);
+      const index = Math.max(0, Math.min(ids.current.length, from + by));
+      aim.current = { index, until: now + 700 };
+      go(index);
+    },
+    [go, height],
+  );
+  // Browsers let a turn of the wheel spring back when it covers less than half a card.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const steps = new WheelSteps();
+    const onWheel = (e: WheelEvent) => {
+      // Zooming, or sideways.
+      if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      const unit = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
+      const by = steps.add(e.deltaY * unit, e.timeStamp);
+      if (by) step(by);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [step]);
 
   /** Sets the position while rows change. Snapping is off for a moment: browsers follow the card that was snapped before. */
   const pin = useCallback((top: number) => {
@@ -169,7 +225,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     // Runs again as pages arrive.
   }, [nearEnd, height, items.length, state.loadingMore, onMore]);
 
-  useImperativeHandle(ref, () => ({ toTop: () => go(0), flyTo: (id) => ids.current.includes(id) && go(ids.current.indexOf(id)) }), [go]);
+  useImperativeHandle(ref, () => ({ toTop: () => go(0), flyTo: (id) => ids.current.includes(id) && go(ids.current.indexOf(id)), step, page: step, selected: () => place.id }), [go, step, place]);
   useCardGestures(scroller, gestures);
   const pulled = useRef<number | undefined>(undefined);
   useStretchPull(scroller, content, refresh, {
@@ -205,7 +261,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
             <Mascot pose={found ? (found.endsWith('new') ? 'happy' : 'shrug') : 'idle'} size={92} pull={pulled} pokeable={false} />
           </div>
         </div>
-        {height > 0 && items.slice(from, current + AFTER + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} />)}
+        {height > 0 && items.slice(from, current + AFTER + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} shaded={isShaded(items, from + n)} />)}
         {height > 0 && current + AFTER >= end && (
           <div className={css['slot']} data-slot={end} data-id="" style={{ height: '100%', maxHeight: height + 150, top: end * height }}>
             <div className={css['end']}>

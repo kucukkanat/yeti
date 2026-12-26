@@ -82,6 +82,11 @@ export const ops = {
     );
     return { id, pubkey, created_at, kind, tags, content, sig };
   },
+  /** Signed by a key that exists only for this one event. */
+  signOnce: async (t: EventTemplate): Promise<NostrEvent> => {
+    const e = finalizeEvent({ kind: t.kind, created_at: t.created_at, tags: t.tags, content: t.content }, generateSecretKey());
+    return { id: e.id, pubkey: e.pubkey, created_at: e.created_at, kind: e.kind, tags: e.tags, content: e.content, sig: e.sig };
+  },
   encrypt44: async (pubkey: string, peer: string, text: string) => nip44.encrypt(text, await conversation(pubkey, peer)),
   /** Failures come back as null so one bad message does not sink the batch. */
   decrypt44: async (pubkey: string, items: { peer: string; payload: string }[]): Promise<(string | null)[]> => {

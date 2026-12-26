@@ -31,7 +31,9 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: max(22px, calc(var(--safe-top) + 10px)) 24px 20px;
+  /* Extra room above the author when the card fills the screen. Cards still waiting do without; see stage(). */
+  --drop: max(0px, calc(var(--safe-top) - 12px));
+  padding: 22px 24px 20px;
   background: var(--tint);
   color: var(--fg);
   cursor: pointer;
@@ -67,7 +69,8 @@
   flex: none;
   max-width: calc(100% - 56px);
   align-self: flex-start;
-  margin-bottom: 22px;
+  translate: 0 var(--drop);
+  margin-bottom: calc(22px + var(--drop));
 }
 .names {
   min-width: 0;
@@ -171,4 +174,35 @@
   align-self: flex-end;
   padding-bottom: 30px;
   font-weight: 800;
+}
+
+/* Without movement nothing slides into place: only the card being read makes room for the status bar. */
+:global([data-calm]) .card:not([aria-current]) .who {
+  translate: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .card:not([aria-current]) .who {
+    translate: none;
+  }
+}
+/* A tall card with the ones before and after it in view. */
+:global([data-beside]) .deck {
+  scroll-padding: 58px 0 104px;
+}
+:global([data-beside]) .track {
+  margin-top: 58px;
+}
+:global([data-beside]) .slot {
+  padding: 7px 0;
+}
+:global([data-beside]) .card,
+:global([data-beside]) .end {
+  border-radius: var(--desk-radius);
+}
+:global([data-beside]) .glow {
+  display: none;
+}
+/* Only a finger can pull him into view. */
+:global([data-beside]) .band {
+  display: none;
 }

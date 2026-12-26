@@ -10,6 +10,12 @@ export interface FeedView {
   toTop(): void;
   /** Bring a note into view with a bit of travel. */
   flyTo(id: string): void;
+  /** One note on or back, from the keyboard. */
+  step(by: 1 | -1): void;
+  /** A screenful on or back. */
+  page(by: 1 | -1): void;
+  /** The note that keyboard actions are about. */
+  selected(): string | undefined;
 }
 
 /** A note posted from this device that has not landed in the feed yet. */

@@ -4,8 +4,8 @@ import type { NostrClient } from '@/nostr/client';
 import { crypt } from '@/nostr/crypto';
 import { unwrapMessages, wrapMessage } from '@/nostr/giftwrap';
 import { sealedStorage } from '@/nostr/sealed-storage';
-import { Kind, tagValue, type Filter, type NostrEvent, type Rumor } from '@/nostr/types';
-import { conversationKey, FILE, mergeMessages, rumorId, TEXT, tooLong, type Conversation, type Marks, type Message } from './model';
+import { Kind, sameEvent, tagValue, type Filter, type NostrEvent, type Rumor } from '@/nostr/types';
+import { conversationKey, FILE, mergeMessages, rumorId, TEXT, tooLong, type Conversation, type Marks, type Message, type Sent } from './model';
 
 export interface InboxState {
   /** Messages saved on this device are in memory. */
@@ -24,6 +24,8 @@ interface SavedState {
   baseline: number;
   /** Per relay: when everything up to that moment had been collected. */
   cursors: Record<string, number>;
+  /** Per relay: history still being collected. Everything from `until` to `from` is here; older than `until` is not. */
+  open?: Record<string, { from: number; until: number }>;
   marks: Record<string, Marks>;
 }
 /** Null relays with sure: false means we could not find out, for example offline. */
@@ -32,10 +34,11 @@ interface Address {
   sure: boolean;
 }
 
-/** Envelope times are blurred by up to two days; the rest is margin for wrong clocks. */
-const BLUR = 3 * 86400;
+/** Envelope times are blurred by up to two days, and an envelope may have waited on the sender's phone for days before it left. */
+const BLUR = 14 * 86400;
 const PAGE = 500;
-const MAX_PAGES = 10;
+/** An envelope that waited longer than this is replaced by one with a new date. */
+const STALE = 3 * 3600;
 /** Small, so checking the feed's signatures gets its turn in the same worker. */
 const CHUNK = 10;
 const SEEN_MAX = 8000;
@@ -53,17 +56,22 @@ const convKey = (key: string) => `${CONV}${key};`;
  */
 export class Inbox {
   readonly state = createStore<InboxState>({ loaded: false, synced: false, opening: 0, problem: null, baseline: 0, conversations: new Map() });
+  private readonly retryMs: number;
+  private readonly pauseMs: number;
+  /** After this many a pause, so that a long history or a pile of junk does not crowd out everything else. */
+  private readonly pages: number;
   private stopped = false;
   private offs: (() => void)[] = [];
   private closeLive?: () => void;
   private liveKey = '';
   private saved: SavedState = { baseline: 0, cursors: {}, marks: {} };
 
-  /** Envelopes opened, queued or known to be junk. */
+  /** Genuine envelopes that were opened or are being opened. A forgery never gets in here: it would keep the real one out. */
   private known = new Set<string>();
   /** Opened, but not stored with a message: junk, other kinds, deleted conversations. */
   private seen = new Set<string>();
   private queue: NostrEvent[] = [];
+  private queued = new Set<string>();
   private opening?: Promise<void>;
 
   private dirty = new Set<string>();
@@ -72,7 +80,7 @@ export class Inbox {
   private saving: Promise<void> = Promise.resolve();
 
   /** Envelope id to the message it carries, while delivery is being followed. */
-  private tracked = new Map<string, { key: string; id: string }>();
+  private tracked = new Map<string, { key: string; id: string; person: string }>();
   private stuck = new Map<string, string>();
   private stuckTimer?: ReturnType<typeof setTimeout>;
   private sending: Promise<void> = Promise.resolve();
@@ -81,8 +89,12 @@ export class Inbox {
   constructor(
     private readonly client: NostrClient,
     readonly me: string,
-    private readonly retryMs = 20000,
-  ) {}
+    { retryMs = 20000, pauseMs = 2500, pages = 10 } = {},
+  ) {
+    this.retryMs = retryMs;
+    this.pauseMs = pauseMs;
+    this.pages = pages;
+  }
 
   async start(): Promise<void> {
     await this.restore();
@@ -91,9 +103,17 @@ export class Inbox {
     this.offs.push(this.client.watchReplaceable(Kind.DmRelays, this.me, () => this.connect()));
     this.offs.push(this.client.watchReplaceable(Kind.RelayList, this.me, () => this.connect()));
     if (typeof window !== 'undefined') {
-      const online = () => this.unstick();
-      window.addEventListener('online', online);
-      this.offs.push(() => window.removeEventListener('online', online));
+      const back = () => {
+        if (document.visibilityState === 'hidden') return;
+        this.repack();
+        this.unstick();
+      };
+      window.addEventListener('online', back);
+      document.addEventListener('visibilitychange', back);
+      this.offs.push(() => {
+        window.removeEventListener('online', back);
+        document.removeEventListener('visibilitychange', back);
+      });
     }
     this.connect();
     await this.resume();
@@ -202,51 +222,77 @@ export class Inbox {
     this.closeLive = () => sub.close();
   }
   private filter(url: string): Filter {
-    const cursor = this.saved.cursors[url];
+    // While history is unfinished, what came after its start is covered from there.
+    const cursor = this.saved.open?.[url]?.from ?? this.saved.cursors[url];
     return { kinds: [Kind.GiftWrap], '#p': [this.me], limit: PAGE, ...(cursor ? { since: cursor - BLUR } : {}) };
   }
 
-  /** Walks back until a page brings nothing new, then remembers that this relay is up to date. */
-  private async collectOlder(url: string, page: { count: number; oldest: number } | undefined, startedAt: number) {
-    const got = new Set<string>();
-    for (let i = 0; page?.count && i < MAX_PAGES; i++) {
-      const until = page.oldest;
-      let fresh = 0;
-      const next = { count: 0, oldest: until };
-      const answered = await new Promise<boolean>((resolve) => {
-        let ok = false;
-        const sub = this.client.pool.subscribe([{ url, filters: [{ ...this.filter(url), until }] }], {
-          onevent: (e) => {
-            if (!got.has(e.id) && !this.known.has(e.id)) fresh++;
-            got.add(e.id);
-            next.count++;
-            next.oldest = Math.min(next.oldest, e.created_at);
-            this.receive(e);
-          },
-          oneose: (_u, a) => (ok = a),
-          ondone: () => {
-            queueMicrotask(() => sub.close());
-            resolve(ok);
-          },
-        });
+  /** One page of envelopes up to a moment. Null when the relay did not answer. */
+  private async page(url: string, filter: Filter): Promise<{ count: number; oldest: number; fresh: number } | null> {
+    const p = { count: 0, oldest: filter.until!, fresh: 0 };
+    let ok = false;
+    await new Promise<void>((resolve) => {
+      const sub = this.client.pool.subscribe([{ url, filters: [filter] }], {
+        onevent: (e) => {
+          if (!this.known.has(e.id) && !this.queued.has(e.id)) p.fresh++;
+          p.count++;
+          p.oldest = Math.min(p.oldest, e.created_at);
+          this.receive(e);
+        },
+        oneose: (_u, a) => (ok = a),
+        ondone: () => {
+          queueMicrotask(() => sub.close());
+          resolve();
+        },
       });
-      if (this.stopped || !answered) return;
-      if (!fresh && next.oldest >= until) break;
-      page = next;
-    }
-    await this.opening;
-    // Anything the signer has not opened yet must be asked for again next time.
-    if (this.stopped || this.queue.length) return;
+    });
+    return ok ? p : null;
+  }
+  /** Resolves true when everything received so far is opened. If not, it must be asked for again next time. */
+  private async opened() {
+    while (this.opening) await this.opening;
+    return !this.stopped && !this.queue.length;
+  }
+
+  /**
+   * Walks back page by page until the relay has nothing older, then remembers that it is up to date. Anyone can
+   * fill an inbox with junk, so there is no point at which it gives up: it pauses, notes how far it got, and goes on.
+   */
+  private async collectOlder(url: string, first: { count: number; oldest: number } | undefined, startedAt: number) {
+    const walk = async (filter: Filter, from: number, until: number): Promise<boolean> => {
+      for (let i = 1; ; i++) {
+        const p = await this.page(url, { ...filter, until });
+        if (this.stopped || !p) return false;
+        if (!p.count) return true;
+        // A full page within one second cannot be paged by time; step over it.
+        until = p.oldest < until || p.fresh ? p.oldest : until - 1;
+        if (i % this.pages) continue;
+        if (!(await this.opened())) return false;
+        this.saved.open = { ...this.saved.open, [url]: { from, until } };
+        this.save();
+        await new Promise((r) => setTimeout(r, this.pauseMs));
+        if (this.stopped) return false;
+      }
+    };
+    const before = this.saved.open?.[url];
+    const { since: _since, ...all } = this.filter(url);
+    const old = this.saved.cursors[url];
+    const whole: Filter = { ...all, ...(old ? { since: old - BLUR } : {}) };
+    // What is new since last time. If that alone is a lot, the unfinished part below it is simply walked again.
+    if (first?.count && !(await walk(before ? this.filter(url) : whole, startedAt, first.oldest))) return;
+    if (before && !(await walk(whole, startedAt, before.until))) return;
+    if (!(await this.opened())) return;
     this.saved.cursors[url] = startedAt;
+    if (this.saved.open) delete this.saved.open[url];
     this.save();
   }
 
   private receive(e: NostrEvent) {
-    if (this.stopped || this.known.has(e.id)) return;
+    if (this.stopped || this.known.has(e.id) || (this.queued.has(e.id) && this.queue.some((q) => sameEvent(q, e)))) return;
     const expires = Number(tagValue(e, 'expiration'));
     if (expires && expires < nowSeconds()) return;
-    this.known.add(e.id);
     this.queue.push(e);
+    this.queued.add(e.id);
     this.open();
   }
   private open() {
@@ -262,14 +308,14 @@ export class Inbox {
     while (this.queue.length && !this.stopped) {
       this.queue.sort((a, b) => b.created_at - a.created_at);
       const batch = this.queue.slice(0, CHUNK);
+      let good: NostrEvent[];
       let rumors: (Rumor | null)[];
       let lasting: boolean;
       try {
         const signer = await this.signer();
         const genuine = await crypt.verify(batch);
-        const good = batch.filter((_, i) => genuine[i]);
-        const opened = await unwrapMessages(signer, good);
-        rumors = batch.map((e) => opened[good.indexOf(e)] ?? null);
+        good = batch.filter((e, i) => genuine[i] && !this.known.has(e.id));
+        rumors = await unwrapMessages(signer, good);
         // Extensions and remote signers also answer "no" when the person was asked and declined.
         lasting = signer.kind === 'local';
       } catch (e) {
@@ -279,7 +325,10 @@ export class Inbox {
       if (this.stopped) return;
       const taken = new Set(batch);
       this.queue = this.queue.filter((e) => !taken.has(e));
-      this.accept(batch, rumors, lasting);
+      for (const e of batch) this.queued.delete(e.id);
+      // Forgeries leave no trace, so the genuine envelope can still come from somewhere else.
+      for (const e of good) this.known.add(e.id);
+      this.accept(good, rumors, lasting);
     }
   }
   /** Signing for a different account after a switch would mix up two people's messages. */
@@ -356,6 +405,7 @@ export class Inbox {
     this.save(key);
     this.deliver(key, m.id);
   }
+  /** Tries again for everyone who does not have it yet. */
   retry(key: string, id: string) {
     this.update(key, id, { state: 'sending' });
     this.deliver(key, id);
@@ -377,24 +427,36 @@ export class Inbox {
     this.save(key);
   }
 
-  /** One at a time, so messages leave in the order they were written. */
+  private updateTo(key: string, id: string, change: Record<string, Sent>) {
+    const m = this.find(key, id);
+    if (!m) return;
+    const to = { ...m.to, ...change };
+    const states = Object.values(to).map((t) => t.state);
+    // Sent as soon as it has reached someone; who is left out is shown next to it.
+    const state = states.includes('sending') ? 'sending' : states.includes('sent') ? 'sent' : 'failed';
+    this.update(key, id, { to, state });
+  }
+
+  /** One at a time, so messages leave in the order they were written. People who already have it are skipped. */
   private deliver(key: string, id: string) {
     this.sending = this.sending.then(async () => {
       const m = this.find(key, id);
       if (!m || m.state !== 'sending' || this.stopped) return;
+      const all = key.split(',');
+      const people = all.filter((p) => p !== this.me && m.to?.[p]?.state !== 'sent');
       try {
-        const people = key.split(',').filter((p) => p !== this.me);
         const found = await Promise.all(people.map(async (p) => ({ p, ...(await this.address(p)) })));
         if (found.some((f) => !f.relays && !f.sure)) return this.wait(key, id);
-        const reachable = found.filter((f) => f.relays);
-        if (people.length && !reachable.length) return this.update(key, id, { state: 'failed' });
-        const { wraps } = await wrapMessage(await this.signer(), { kind: m.kind, content: m.content, tags: m.tags, created_at: m.ts }, reachable.map((f) => f.p));
-        const toOthers = wraps.filter((w) => w.recipient !== this.me).map((w) => w.event.id);
+        const reachable = found.filter((f) => f.relays).map((f) => f.p);
+        const closed = Object.fromEntries(found.filter((f) => !f.relays).map((f): [string, Sent] => [f.p, { state: 'closed' }]));
+        if (people.length && !reachable.length) return this.updateTo(key, id, closed);
+        const { wraps } = await wrapMessage(await this.signer(), { kind: m.kind, content: m.content, tags: m.tags, created_at: m.ts }, reachable);
         const toSelf = wraps.find((w) => w.recipient === this.me)!.event;
-        const out = toOthers.length ? toOthers : [toSelf.id];
-        for (const w of out) this.tracked.set(w, { key, id });
+        const follow = reachable.length ? wraps.filter((w) => w.recipient !== this.me) : [{ recipient: this.me, event: toSelf }];
+        for (const w of follow) this.tracked.set(w.event.id, { key, id, person: w.recipient });
         this.known.add(toSelf.id);
-        this.update(key, id, { out, wrap: toSelf.id });
+        this.update(key, id, { wrap: toSelf.id, packed: nowSeconds() });
+        this.updateTo(key, id, { ...closed, ...Object.fromEntries(follow.map((w): [string, Sent] => [w.recipient, { state: 'sending', wrap: w.event.id }])) });
         const mine = this.liveKey.split(',');
         for (const w of wraps) {
           const relays = w.recipient === this.me ? mine : this.client.router.dmInbox(w.recipient)!;
@@ -402,7 +464,7 @@ export class Inbox {
         }
         this.follow();
       } catch {
-        this.update(key, id, { state: 'failed' });
+        this.updateTo(key, id, Object.fromEntries((people.length ? people : [this.me]).map((p): [string, Sent] => [p, { state: 'failed' }])));
       }
     });
   }
@@ -421,24 +483,40 @@ export class Inbox {
   /** Turns the queue's news about envelopes into the state of a message. */
   private follow() {
     const d = this.client.queue.deliveries.get();
-    const messages = new Map([...this.tracked.values()].map((t) => [t.id, t.key]));
-    for (const [id, key] of messages) {
-      const m = this.find(key, id);
-      const states = (m?.out ?? []).map((w) => d[w] ?? 'sending');
-      if (m && states.includes('sending')) continue;
-      for (const [w, t] of this.tracked) if (t.id === id) this.tracked.delete(w);
-      if (m) this.update(key, id, { state: states.includes('sent') ? 'sent' : 'failed' });
+    for (const [wrap, t] of [...this.tracked]) {
+      const state = d[wrap] ?? 'sending';
+      if (state === 'sending') continue;
+      this.tracked.delete(wrap);
+      this.updateTo(t.key, t.id, { [t.person]: { state, wrap } });
     }
+  }
+  /** Envelopes that waited for a connection for hours carry an old date, and the other side may no longer look that far back. */
+  private repack() {
+    for (const c of this.state.get().conversations.values()) for (const m of c.messages) if (m.state === 'sending' && isStale(m)) void this.replace(c.key, m);
+  }
+  private async replace(key: string, m: Message) {
+    let left = false;
+    for (const [person, t] of Object.entries(m.to ?? {})) {
+      if (t.state !== 'sending' || !t.wrap) continue;
+      if (!(await this.client.queue.cancel(t.wrap))) continue;
+      this.tracked.delete(t.wrap);
+      this.updateTo(key, m.id, { [person]: { state: 'sending' } });
+      left = true;
+    }
+    // The message keeps its id, so the other side shows it once whatever happens.
+    if (left) this.deliver(key, m.id);
   }
   /** Picks up messages that were still on their way when the app closed. */
   private async resume() {
-    const jobs = new Set((await this.client.db.jobs()).map((j) => j.id));
+    const jobs = new Map((await this.client.db.jobs()).map((j) => [j.id, j]));
     for (const c of this.state.get().conversations.values())
       for (const m of c.messages) {
         if (m.state !== 'sending') continue;
-        // Sending again is safe: the message keeps its id, so the other side shows it once.
-        if (m.out?.length && m.out.every((w) => jobs.has(w))) for (const w of m.out) this.tracked.set(w, { key: c.key, id: m.id });
-        else this.deliver(c.key, m.id);
+        const open = Object.entries(m.to ?? {}).filter(([, t]) => t.state === 'sending');
+        const queued = open.length > 0 && open.every(([, t]) => t.wrap && jobs.has(t.wrap));
+        if (queued) for (const [person, t] of open) this.tracked.set(t.wrap!, { key: c.key, id: m.id, person });
+        if (!queued) this.deliver(c.key, m.id);
+        else if (isStale(m)) await this.replace(c.key, m);
       }
     this.follow();
   }
@@ -473,6 +551,8 @@ export class Inbox {
     return (text ? sealedStorage.put(this.me, id, text) : sealedStorage.remove(this.me, id)).catch(() => undefined);
   };
 }
+
+const isStale = (m: Message) => !!m.packed && nowSeconds() - m.packed > STALE;
 
 const mergeMarks = (a: Marks = {}, b: Marks = {}): Marks => {
   const readAt = Math.max(a.readAt ?? 0, b.readAt ?? 0);

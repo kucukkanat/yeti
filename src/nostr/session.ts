@@ -9,7 +9,10 @@ export interface Account {
   createdAt: number;
   /** False until the owner has saved a backup. Only meaningful for local accounts. */
   backedUp: boolean;
-  /** Made on this device, so there is nothing older on relays to protect when editing lists. */
+  /**
+   * Made on this device a moment ago, so there cannot be anything on relays to protect when editing lists.
+   * Never saved, and gone as soon as the key may be in use somewhere else.
+   */
   fresh?: boolean;
   /** Non-secret connection details for external signers. */
   data?: Record<string, string>;
@@ -18,6 +21,12 @@ export interface SessionState {
   accounts: Account[];
   active: string | null;
 }
+interface Saved extends SessionState {
+  /** When accounts were signed out here, so that another open tab does not bring them back. */
+  gone: Record<string, number>;
+}
+/** Long enough for the first steps, also without a connection. */
+const FRESH_MS = 5 * 60000;
 type KeyValue = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const memory = (): KeyValue => {
@@ -41,32 +50,67 @@ export class Session {
     storage?: KeyValue,
   ) {
     this.storage = storage ?? (typeof localStorage === 'undefined' ? memory() : localStorage);
-    this.state = createStore<SessionState>(this.read());
-    this.state.subscribe(() => {
-      try {
-        this.storage.setItem(this.key, JSON.stringify(this.state.get()));
-      } catch {
-        // Storage full or blocked: the session still works until the app closes.
-      }
-    });
+    const { accounts, active } = this.read();
+    this.state = createStore<SessionState>({ accounts, active });
+    if (typeof window !== 'undefined')
+      window.addEventListener('storage', (e) => {
+        // A null key means that everything was cleared.
+        if (e.key === this.key || e.key === null) this.sync();
+      });
   }
 
-  private read(): SessionState {
+  private read(): Saved {
     try {
-      const s = JSON.parse(this.storage.getItem(this.key) ?? 'null') as SessionState | null;
-      if (s && Array.isArray(s.accounts)) return s;
+      const s = JSON.parse(this.storage.getItem(this.key) ?? 'null') as Partial<Saved> | null;
+      if (s && Array.isArray(s.accounts)) return { accounts: s.accounts.map(({ fresh: _fresh, ...a }) => a), active: s.active ?? null, gone: s.gone ?? {} };
     } catch {
       // Fall through to signed out.
     }
-    return { accounts: [], active: null };
+    return { accounts: [], active: null, gone: {} };
   }
 
-  /** If the account list was lost but keys survive, bring the accounts back. */
+  /** What this tab knows together with what other tabs have saved. The account in use stays the one in use here. */
+  private merged(): Saved {
+    const mine = this.state.get();
+    const saved = this.read();
+    const all = new Map(saved.accounts.map((a) => [a.pubkey, a]));
+    for (const a of mine.accounts) {
+      const other = all.get(a.pubkey);
+      all.set(a.pubkey, other ? { ...other, ...a, backedUp: a.backedUp || other.backedUp } : a);
+    }
+    const accounts = [...all.values()].filter((a) => a.createdAt > (saved.gone[a.pubkey] ?? 0));
+    const has = (p: string | null) => accounts.some((a) => a.pubkey === p);
+    const active = has(mine.active) ? mine.active : mine.active && has(saved.active) ? saved.active : mine.active ? (accounts[0]?.pubkey ?? null) : null;
+    return { accounts, active, gone: saved.gone };
+  }
+  /** Takes over what another tab changed. */
+  private sync() {
+    const { accounts, active } = this.merged();
+    for (const pubkey of this.signers.keys()) if (!accounts.some((a) => a.pubkey === pubkey)) this.signers.delete(pubkey);
+    this.state.set({ accounts, active });
+  }
+  /** The only way to change the list. Tabs share one copy in storage, so each change starts from what is there now. */
+  private commit(change: (s: Saved) => Saved) {
+    const { accounts, active, gone } = change(this.merged());
+    this.state.set({ accounts, active });
+    try {
+      this.storage.setItem(this.key, JSON.stringify({ accounts: accounts.map(({ fresh: _fresh, ...a }) => a), active, gone } satisfies Saved));
+    } catch {
+      // Storage full or blocked: the session still works until the app closes.
+    }
+  }
+
+  /** Every key on this device belongs to an account, even if the account list lost it. */
   async recover(): Promise<void> {
-    if (this.state.get().accounts.length) return;
     const keys = (await crypt.listKeys().catch(() => [])).filter((k) => /^[0-9a-f]{64}$/.test(k));
-    if (keys.length && !this.state.get().accounts.length)
-      this.state.set({ accounts: keys.map((pubkey) => ({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: false })), active: keys[0]! });
+    const { accounts, gone } = this.merged();
+    const lost = keys.filter((k) => !gone[k] && !accounts.some((a) => a.pubkey === k));
+    if (!lost.length) return;
+    this.commit((s) => ({
+      ...s,
+      accounts: [...s.accounts, ...lost.map((pubkey): Account => ({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: false }))],
+      active: s.active ?? s.accounts[0]?.pubkey ?? lost[0]!,
+    }));
   }
 
   get account(): Account | null {
@@ -75,6 +119,12 @@ export class Session {
   }
   get pubkey(): string | null {
     return this.state.get().active;
+  }
+
+  /** True while nothing about the account in use can exist anywhere else. */
+  get isFresh(): boolean {
+    const a = this.account;
+    return !!a?.fresh && Date.now() - a.createdAt < FRESH_MS;
   }
 
   /** Rejects when signed out or when the signer cannot be opened. */
@@ -101,10 +151,12 @@ export class Session {
   }
 
   private add(account: Account) {
-    this.state.set((s) => {
+    this.commit((s) => {
       const old = s.accounts.find((a) => a.pubkey === account.pubkey);
-      const merged = old ? { ...account, backedUp: old.backedUp || account.backedUp, createdAt: old.createdAt } : account;
-      return { accounts: [...s.accounts.filter((a) => a.pubkey !== account.pubkey), merged], active: account.pubkey };
+      const merged = old
+        ? { ...account, backedUp: old.backedUp || account.backedUp, createdAt: old.createdAt }
+        : { ...account, createdAt: Math.max(account.createdAt, (s.gone[account.pubkey] ?? 0) + 1) };
+      return { ...s, accounts: [...s.accounts.filter((a) => a.pubkey !== account.pubkey), merged], active: account.pubkey };
     });
     // Ask the browser not to evict the only copy of someone's key.
     if (typeof navigator !== 'undefined') void navigator.storage?.persist?.().catch(() => false);
@@ -136,9 +188,15 @@ export class Session {
   }
 
   /** NIP-49 text. Call markBackedUp once the person has actually saved it. */
-  exportBackup = (password: string): Promise<string> => crypt.exportEncrypted(this.localKey(), password);
+  exportBackup = (password: string): Promise<string> => crypt.exportEncrypted(this.leaving(), password);
   /** The raw key. Only for the Advanced screen, after a clear warning. */
-  exportSecret = (): Promise<string> => crypt.exportSecret(this.localKey());
+  exportSecret = (): Promise<string> => crypt.exportSecret(this.leaving());
+  /** Once the key has left, another device may edit the same lists. */
+  private leaving(): string {
+    const pubkey = this.localKey();
+    if (this.account?.fresh) this.patch(pubkey, { fresh: false });
+    return pubkey;
+  }
   private localKey(): string {
     const a = this.account;
     if (a?.kind !== 'local') throw new Error('This account keeps its key somewhere else, so there is nothing to export here.');
@@ -146,14 +204,14 @@ export class Session {
   }
 
   private patch(pubkey: string, p: Partial<Account>) {
-    this.state.set((s) => ({ ...s, accounts: s.accounts.map((a) => (a.pubkey === pubkey ? { ...a, ...p } : a)) }));
+    this.commit((s) => ({ ...s, accounts: s.accounts.map((a) => (a.pubkey === pubkey ? { ...a, ...p } : a)) }));
   }
   markBackedUp() {
-    if (this.pubkey) this.patch(this.pubkey, { backedUp: true });
+    if (this.pubkey) this.patch(this.pubkey, { backedUp: true, fresh: false });
   }
 
   switchTo(pubkey: string) {
-    if (this.state.get().accounts.some((a) => a.pubkey === pubkey)) this.state.set((s) => ({ ...s, active: pubkey }));
+    if (this.merged().accounts.some((a) => a.pubkey === pubkey)) this.commit((s) => ({ ...s, active: pubkey }));
   }
 
   /** Removes the account and its key from this device. */
@@ -167,9 +225,10 @@ export class Session {
     const sessionKey = this.state.get().accounts.find((a) => a.pubkey === pubkey)?.data?.['key'];
     if (sessionKey?.startsWith('nip46:')) await crypt.forgetKey(sessionKey);
     await crypt.sealDelete(`${pubkey}:`);
-    this.state.set((s) => {
+    this.commit((s) => {
       const accounts = s.accounts.filter((a) => a.pubkey !== pubkey);
-      return { accounts, active: s.active === pubkey ? (accounts[0]?.pubkey ?? null) : s.active };
+      const at = s.accounts.find((a) => a.pubkey === pubkey)?.createdAt ?? 0;
+      return { accounts, active: s.active === pubkey ? (accounts[0]?.pubkey ?? null) : s.active, gone: { ...s.gone, [pubkey]: Math.max(Date.now(), at) } };
     });
     this.onsignout?.(pubkey);
   }

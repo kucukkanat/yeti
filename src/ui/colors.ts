@@ -17,8 +17,15 @@ export function authorColor(pubkey: string) {
   return AUTHOR_COLORS[n % AUTHOR_COLORS.length]!;
 }
 
+/** A shade next to `light` and `dark`, for two cards of one colour in a row. */
+export const shadeOf = (c: { light: string; dark: string }) => ({ light: mix(c.light, 255, 0.42), dark: mix(c.dark, 0, 0.38) });
+function mix(hex: string, to: number, share: number) {
+  return `#${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - share) + to * share).toString(16).padStart(2, '0')).join('')}`;
+}
+
 /** `<div {...authorTint(pubkey)}>` makes var(--tint) that person's background in the current theme. */
-export function authorTint(pubkey: string): { 'data-author': ''; style: CSSProperties } {
-  const c = authorColor(pubkey);
+export function authorTint(pubkey: string, shaded = false): { 'data-author': ''; style: CSSProperties } {
+  const own = authorColor(pubkey);
+  const c = shaded ? shadeOf(own) : own;
   return { 'data-author': '', style: { '--tint-light': c.light, '--tint-dark': c.dark } as CSSProperties };
 }

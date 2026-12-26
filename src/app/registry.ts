@@ -64,4 +64,5 @@ export const navConfig: NavConfig = {
   tabPaths: Object.fromEntries(TABS.map((t) => [t.id, t.path])) as Record<TabId, string>,
   tabFor: (p) => match(p)?.route.tab ?? 'home',
   exists: (p) => match(p) !== null,
+  isSheet: (p) => match(p)?.route.presentation === 'sheet',
 };

@@ -25,7 +25,9 @@ describe('Session', () => {
     expect(verifyEvent({ ...e })).toBe(true);
     const again = new Session('k', st);
     expect(again.pubkey).toBe(pk);
-    expect(again.account).toMatchObject({ backedUp: false, fresh: true });
+    expect(again.account).toMatchObject({ backedUp: false });
+    // After a restart the key may be in use elsewhere, so nothing counts as untouched any more.
+    expect([s.isFresh, again.isFresh]).toEqual([true, false]);
   });
 
   it('never stores the key in readable form', async () => {

@@ -8,9 +8,16 @@
   align-items: flex-end;
 }
 .face {
+  position: relative;
   flex: none;
   /* Level with the bubble, not with the buttons under it. */
   margin-bottom: 38px;
+}
+/* The picture is smaller than a fingertip; the link is not. */
+.face::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .replyMain {
   min-width: 0;
@@ -187,6 +194,9 @@
 }
 :global([data-mode='perched']) .replyMain {
   flex: 1;
+}
+:global([data-mode='deck']) .bubble {
+  --link: var(--link-on-tint);
 }
 :global([data-mode='perched']) .bubble {
   width: auto;

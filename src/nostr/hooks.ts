@@ -55,6 +55,15 @@ export function useListsReady(): boolean {
   return useStore(client.listsReadyFor) === me;
 }
 
+/** False while it is not certain whether the signed-in person has this list. Do not offer to change it, or to make one, before that. */
+export function useOwnKnown(kind: number): boolean {
+  const event = useReplaceable(kind, useMe());
+  const confirmed = useStore(client.own.confirmed);
+  return !!event || confirmed.has(kind) || client.session.isFresh;
+}
+/** What keeps the person's own lists from loading, or null. */
+export const useListsTrouble = () => useStore(client.own.trouble);
+
 const NONE: string[] = [];
 /** People someone follows. Defaults to the signed-in person. */
 export function useContacts(pubkey?: string | null): string[] {

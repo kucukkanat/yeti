@@ -44,3 +44,32 @@
 .exiting {
   pointer-events: none;
 }
+
+/* Three columns on wide screens. The base brings the first two, pushed screens fill the third. */
+:global([data-beside]) .push {
+  inset: var(--desk-gap) var(--desk-gap) var(--desk-gap) auto;
+  width: calc(var(--side) - var(--desk-gap));
+  border-radius: var(--desk-radius);
+  overflow: clip;
+}
+@media (min-width: 700px) {
+  .panel {
+    left: 0;
+    right: 0;
+    max-width: 540px;
+    margin: 0 auto;
+  }
+}
+@media (min-width: 1000px) {
+  .panel {
+    top: 0;
+    bottom: 0;
+    height: fit-content;
+    max-height: min(760px, calc(100% - 48px));
+    margin: auto;
+    border-radius: var(--radius-sheet);
+  }
+  .full {
+    height: min(720px, calc(100% - 48px));
+  }
+}

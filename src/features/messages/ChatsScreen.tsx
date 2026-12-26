@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { links, nav } from '@/app';
-import { client, Kind, useMe, useReplaceable } from '@/nostr';
+import { client, Kind, useMe, useOwnKnown, useReplaceable } from '@/nostr';
 import { Button, Dot, EmptyState, Footnote, Group, Icon, IconButton, Row, Screen, toast, toastError } from '@/ui';
 import { useConversations, useInbox } from './hooks';
 import css from './messages.module.css';
@@ -63,11 +63,13 @@ function TurnOn() {
   const me = useMe();
   const list = useReplaceable(Kind.DmRelays, me);
   const [busy, setBusy] = useState(false);
-  if (list || !me) return null;
+  const known = useOwnKnown(Kind.DmRelays);
+  // Not having seen a list yet is no reason to make one.
+  if (list || !me || !known) return null;
   const go = async () => {
     setBusy(true);
     try {
-      await client.actions.setDmRelays(client.router.defaults.slice(0, 2));
+      await client.actions.turnOnMessages();
       toast('Messages are on.');
     } catch (e) {
       toastError(e);

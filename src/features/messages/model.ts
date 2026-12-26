@@ -16,9 +16,20 @@ export interface Message {
   wrap?: string;
   /** Only on messages written on this device. */
   state?: 'sending' | 'sent' | 'failed';
-  /** Envelope ids for the people it goes to. */
-  out?: string[];
+  /** How it is going for each person it goes to. The owner's own copy is not listed, except in notes to self. */
+  to?: Record<string, Sent>;
+  /** When the envelopes were made, in seconds. */
+  packed?: number;
 }
+export interface Sent {
+  /** 'closed': this person has nowhere to receive messages. */
+  state: 'sending' | 'sent' | 'failed' | 'closed';
+  /** Envelope id. */
+  wrap?: string;
+}
+/** People who did not get a message that others in the group did get. */
+export const missedBy = (m: Message): string[] =>
+  m.state === 'sent' ? Object.entries(m.to ?? {}).flatMap(([p, t]) => (t.state === 'failed' || t.state === 'closed' ? [p] : [])) : [];
 export interface Marks {
   readAt?: number;
   /** Everything up to here was deleted by the owner. */

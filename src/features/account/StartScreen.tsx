@@ -70,7 +70,7 @@ function PackCard({ pack, following }: { pack: Pack; following: string[] }) {
     <article className={css['pack']}>
       <div className={css['packTop']}>
         <Flock people={pack.people.slice(0, 4)} gather={on} />
-        <Button look={on ? 'soft' : 'primary'} aria-pressed={on} aria-label={`Follow everyone in ${pack.title}`} onClick={toggle}>
+        <Button look={on ? 'soft' : 'primary'} aria-label={`${on ? 'Following everyone' : 'Follow all'} in ${pack.title}`} onClick={toggle}>
           <span ref={label} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             {on && <Icon name="check" size={18} stroke={2.6} />}
             {on ? 'Following' : 'Follow all'}

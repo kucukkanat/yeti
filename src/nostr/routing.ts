@@ -12,7 +12,7 @@ export interface RelayList {
   write: string[];
 }
 
-export function parseRelayList(e: NostrEvent | undefined, normalize: (u: string) => string | null): RelayList | null {
+export function parseRelayList(e: Pick<NostrEvent, 'tags'> | undefined, normalize: (u: string) => string | null): RelayList | null {
   if (!e) return null;
   const read = new Set<string>();
   const write = new Set<string>();
@@ -123,6 +123,8 @@ export class Router {
     this.indexers = clean(cfg.indexers);
   }
 
+  normalize = (url: string) => this.cfg.normalize(url);
+  parse = (tags: string[][]) => parseRelayList({ tags }, this.cfg.normalize);
   list = (pubkey: string) => parseRelayList(this.store.replaceable(Kind.RelayList, pubkey), this.cfg.normalize);
   writeRelays = (pubkey: string) => {
     const w = this.list(pubkey)?.write;

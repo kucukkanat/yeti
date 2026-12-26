@@ -7,8 +7,17 @@
   background: var(--page);
 }
 @media (min-width: 700px) {
-  .app {
+  .app:not([data-beside]) {
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+}
+/* Before there is an account, a big screen shows the welcome as a card on open sky. */
+@media (min-width: 700px) {
+  .app[data-guest] {
+    top: max(24px, calc(50% - 430px));
+    height: min(860px, calc(100% - 48px));
+    border-radius: 44px;
+    box-shadow: 0 0 0 100vmax light-dark(#9ad4ff, #16335a), 0 24px 70px rgb(16 22 47 / 0.22);
   }
 }
 .tabs {
@@ -30,4 +39,57 @@
 }
 .sheetBlank {
   height: 200px;
+}
+
+/* Wide screens: menu, feed and whatever is open, side by side. */
+.app[data-beside] {
+  --rail: clamp(196px, 18vw, 232px);
+  --side: clamp(340px, 34vw, 460px);
+  --nav-space: 32px;
+  max-width: 1360px;
+}
+:global([data-mode='deck']) .app[data-beside] {
+  --desk-gap: 12px;
+  --desk-radius: 32px;
+}
+:global([data-mode='perched']) .app[data-beside] {
+  --desk-gap: 0px;
+  --desk-radius: 0px;
+}
+.app[data-beside] .pane {
+  inset: var(--desk-gap) calc(var(--side) + var(--desk-gap)) var(--desk-gap) var(--rail);
+  border-radius: var(--desk-radius);
+}
+/* Lines drawn over the screens, which cover their own box. */
+:global([data-mode='perched']) .app[data-beside] .pane::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  border: solid var(--line);
+  border-width: 0 1px;
+  pointer-events: none;
+}
+.aside {
+  position: absolute;
+  inset: var(--desk-gap) var(--desk-gap) var(--desk-gap) auto;
+  width: calc(var(--side) - var(--desk-gap));
+  border-radius: var(--desk-radius);
+  display: grid;
+  place-content: center;
+  background: var(--bg-push);
+  color: var(--fg);
+}
+.key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  background: var(--soft);
+  color: var(--on-soft);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
 }

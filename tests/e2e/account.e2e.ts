@@ -31,13 +31,13 @@ test('account: start, follow a pack, name and photo', async ({ open, shot, a }) 
   }
   await settle(page);
   await shot(page, 'account-packs');
-  await page.getByRole('button', { name: 'Follow everyone in Makers and menders' }).tap();
+  await page.getByRole('button', { name: 'Follow all in Makers and menders' }).tap();
   for (let i = 0; i < 6; i++) await page.screenshot({ path: `${SHOTS}/motion/follow-${i}.png` });
   await page.getByText('You follow 5 people').waitFor();
   await settle(page);
   await shot(page, 'account-packs-followed');
   // Changing one's mind twice, faster than anything can be signed.
-  const pack = page.getByRole('button', { name: 'Follow everyone in Early risers' });
+  const pack = page.getByRole('button', { name: 'Follow all in Early risers' });
   await pack.tap();
   await pack.tap();
   await page.getByRole('button', { name: 'Continue' }).tap();

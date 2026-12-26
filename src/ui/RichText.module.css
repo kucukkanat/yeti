@@ -15,3 +15,33 @@
   text-decoration-thickness: 0.07em;
   text-underline-offset: 0.12em;
 }
+/* Always the same size, whatever the size of the words around it. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 16px 0 13px;
+  margin: 4px 0;
+  border-radius: 22px;
+  vertical-align: middle;
+  background: var(--chip);
+  color: var(--fg);
+  font-size: 17px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+:global([data-mode='perched']) .chip {
+  background: var(--soft);
+  color: var(--on-soft);
+}
+.chip svg {
+  flex: none;
+}
+.chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

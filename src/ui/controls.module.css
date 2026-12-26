@@ -178,3 +178,6 @@ textarea.barInput {
 .switch[aria-checked='true']::after {
   transform: translateX(20px);
 }
+.switch:disabled {
+  opacity: 0.45;
+}

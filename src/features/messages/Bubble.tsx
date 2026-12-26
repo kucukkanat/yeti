@@ -4,7 +4,8 @@ import { longTime } from '@/lib/time';
 import { naddr, parseContent, type Token } from '@/nostr';
 import { Icon, Link, MediaGrid, move, Name, Pressable, RichText } from '@/ui';
 import css from './messages.module.css';
-import { FILE, type Message } from './model';
+import { FILE, missedBy, type Message } from './model';
+import { Names } from './parts';
 import { isBigEmoji } from './text';
 
 const HOLD_MS = 420;
@@ -69,6 +70,7 @@ export const Bubble = memo(function Bubble({ m, mine, author, joined, fresh, tru
   };
   const big = m.kind !== FILE && isBigEmoji(m.content);
   const failed = m.state === 'failed';
+  const missed = missedBy(m);
   return (
     <li ref={line} className={css['line']} data-mine={mine ? '' : undefined} data-joined={joined ? '' : undefined} data-message={m.id}>
       {author && <span className={css['author']}><Name pubkey={m.from} /></span>}
@@ -100,6 +102,10 @@ export const Bubble = memo(function Bubble({ m, mine, author, joined, fresh, tru
       {failed ? (
         <Pressable className={css['retry']} onClick={() => onRetry(m)}>
           <Icon name="alert" size={16} /> Not sent. Tap to try again
+        </Pressable>
+      ) : missed.length > 0 ? (
+        <Pressable className={css['retry']} onClick={() => onRetry(m)}>
+          <Icon name="alert" size={16} /> <span>Not delivered to <Names people={missed} />. Tap to try again</span>
         </Pressable>
       ) : (
         (receipt || m.state === 'sending') && <Receipt sending={m.state === 'sending'} />

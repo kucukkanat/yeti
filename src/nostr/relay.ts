@@ -11,19 +11,34 @@ export interface PublishResult {
 }
 export interface RelaySub {
   close(): void;
+  /** The relay has sent everything it had and is still sending what is new. */
+  standing(): boolean;
 }
 interface SubState {
   filters: Filter[];
   onevent(e: NostrEvent): void;
   oneose(answered: boolean): void;
+  /** The caller has been told that the stored events are in, or that they will not come. */
   eosed: boolean;
+  /** The relay really said so, at least once. */
+  complete: boolean;
+  /** It said so for the request that is open now. */
+  standing: boolean;
   sent: boolean;
   newest: number;
   timer?: ReturnType<typeof setTimeout>;
+  /** Times the relay closed this in a row, and when it was last asked. */
+  closes: number;
+  sentAt: number;
+  reopen?: ReturnType<typeof setTimeout>;
+  /** Already asked again after signing in. */
+  authed?: boolean;
 }
 export interface RelayOptions {
   /** Answers NIP-42 challenges. Only called when a relay insists. */
   auth?: (url: string, template: EventTemplate) => Promise<NostrEvent | null>;
+  /** False when signing in now would tell the relay that this event and the current account belong together. */
+  mayAuth?: (event: NostrEvent) => boolean;
   onstatus?: () => void;
   WebSocketImpl?: typeof WebSocket;
   baseDelay?: number;
@@ -34,6 +49,10 @@ export interface RelayOptions {
 }
 
 const MAX_SUBS = 18;
+/** Reasons that will not change by asking again. */
+const REFUSED = /^(blocked|restricted|unsupported|invalid|pow|mute)/;
+/** Envelopes carry a time up to two days in the past, and may have waited on a phone for days before that. */
+export const WRAP_OVERLAP = 14 * 86400;
 const TERMINAL = /^(blocked|invalid|pow|restricted|duplicate|mute)/;
 
 /** One relay connection: opens on demand, reconnects with jittered backoff, replays live subscriptions. */
@@ -60,7 +79,7 @@ export class Relay {
 
   subscribe(filters: Filter[], handlers: { onevent(e: NostrEvent): void; oneose(answered: boolean): void }): RelaySub {
     const id = `s${++this.n}`;
-    const s: SubState = { filters, ...handlers, eosed: false, sent: false, newest: 0 };
+    const s: SubState = { filters, ...handlers, eosed: false, complete: false, standing: false, sent: false, newest: 0, closes: 0, sentAt: 0 };
     this.subs.set(id, s);
     // A silent relay must not hold up a screen.
     s.timer = setTimeout(() => this.eose(s, false), this.opts.eoseMs ?? 6000);
@@ -70,11 +89,13 @@ export class Relay {
       close: () => {
         if (!this.subs.delete(id)) return;
         clearTimeout(s.timer);
+        clearTimeout(s.reopen);
         if (s.sent) this.send(['CLOSE', id]);
         else this.waitingSubs = this.waitingSubs.filter((x) => x !== id);
         this.drain();
         this.touch();
       },
+      standing: () => s.standing && this.status === 'open',
     };
   }
 
@@ -114,10 +135,23 @@ export class Relay {
     this.wake();
   }
 
+  /** Drops a connection that is signed in, or signing in, as someone. What is still wanted opens a clean one. */
+  signOut() {
+    if (!this.authing) return;
+    const { ws } = this;
+    this.ws = undefined;
+    ws?.close();
+    this.failures = 0;
+    this.dropped(true);
+  }
+
   destroy() {
     this.closed = true;
     for (const t of [this.reconnectTimer, this.idleTimer, this.connectTimer]) clearTimeout(t);
-    for (const s of this.subs.values()) clearTimeout(s.timer);
+    for (const s of this.subs.values()) {
+      clearTimeout(s.timer);
+      clearTimeout(s.reopen);
+    }
     this.subs.clear();
     for (const p of [...this.pending.values()]) p.done({ url: this.url, ok: false, message: 'closed', retry: true });
     this.ws?.close();
@@ -140,11 +174,14 @@ export class Relay {
       this.waitingSubs.push(id);
       return;
     }
+    clearTimeout(s.reopen);
     s.sent = true;
+    s.standing = false;
+    s.sentAt = Date.now();
     // On reconnect only ask for what was missed, with a little overlap for late arrivals.
-    // Gift wraps carry a time up to two days in the past, so "after the newest" would skip new ones.
-    const overlap = (f: Filter) => (!f.kinds || f.kinds.includes(1059) ? 172800 + 3600 : 60);
-    const filters = s.eosed && s.newest ? s.filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, s.newest - overlap(f)) })) : s.filters;
+    // "After the newest" would skip private messages: their time is not when they arrived.
+    const overlap = (f: Filter) => (!f.kinds || f.kinds.includes(1059) ? WRAP_OVERLAP : 60);
+    const filters = s.complete && s.newest ? s.filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, s.newest - overlap(f)) })) : s.filters;
     this.send(['REQ', id, ...filters]);
   }
   private drain() {
@@ -183,13 +220,21 @@ export class Relay {
     ws.onerror = () => undefined;
   }
 
-  private dropped() {
+  private dropped(onPurpose = false) {
     clearTimeout(this.connectTimer);
-    const wasOpen = this.status === 'open';
+    const wasOpen = onPurpose || this.status === 'open';
     this.ws = undefined;
     this.challenge = undefined;
     this.authing = undefined;
-    for (const s of this.subs.values()) s.sent = false;
+    for (const s of this.subs.values()) {
+      s.sent = s.standing = s.authed = false;
+      clearTimeout(s.reopen);
+    }
+    for (const p of [...this.pending.values()]) {
+      // An answer to a challenge is worthless on the next connection.
+      if (p.event.kind === 22242) p.done({ url: this.url, ok: false, message: 'closed', retry: true });
+      else p.authed = false;
+    }
     if (this.closed) return;
     if (!wasOpen) {
       this.failures++;
@@ -201,7 +246,7 @@ export class Relay {
       return;
     }
     const base = this.opts.baseDelay ?? 1000;
-    const delay = Math.min(this.opts.maxDelay ?? 60000, base * 2 ** Math.max(0, this.failures - 1));
+    const delay = onPurpose ? Math.min(base, 150) : Math.min(this.opts.maxDelay ?? 60000, base * 2 ** Math.max(0, this.failures - 1));
     this.setStatus('waiting');
     this.reconnectTimer = setTimeout(() => {
       this.setStatus('idle');
@@ -253,7 +298,9 @@ export class Relay {
       }
       case 'EOSE': {
         const s = this.subs.get(String(a));
-        if (s) this.eose(s, true);
+        if (!s) return;
+        s.complete = s.standing = true;
+        this.eose(s, true);
         return;
       }
       case 'OK': {
@@ -261,8 +308,15 @@ export class Relay {
         if (!p) return;
         const message = typeof c === 'string' ? c : '';
         if (b !== true && message.startsWith('auth-required') && !p.authed) {
+          if (this.opts.mayAuth?.(p.event) === false) {
+            p.done({ url: this.url, ok: false, message, retry: true });
+            return;
+          }
           p.authed = true;
+          const { ws } = this;
           void this.authenticate().then((ok) => {
+            // Everything still pending is sent again on the next connection.
+            if (ws !== this.ws) return;
             if (ok) this.send(['EVENT', p.event]);
             else p.done({ url: this.url, ok: false, message, retry: false });
           });
@@ -276,13 +330,23 @@ export class Relay {
         const id = String(a);
         const s = this.subs.get(id);
         if (!s) return;
-        s.sent = false;
-        if (typeof b === 'string' && b.startsWith('auth-required')) {
-          void this.authenticate().then((ok) => {
-            if (ok && this.subs.has(id)) this.request(id, s);
-            else this.eose(s, false);
-          });
-        } else this.eose(s, false);
+        s.sent = s.standing = false;
+        const reason = typeof b === 'string' ? b : '';
+        if (reason.startsWith('auth-required')) {
+          const { ws } = this;
+          // Asked before and still not good enough.
+          if (s.authed) this.eose(s, false);
+          else
+            void this.authenticate().then((ok) => {
+              if (ws !== this.ws) return;
+              s.authed = true;
+              if (ok && this.subs.has(id)) this.request(id, s);
+              else this.eose(s, false);
+            });
+        } else {
+          this.eose(s, false);
+          if (!REFUSED.test(reason)) this.reopen(id, s);
+        }
         this.drain();
         return;
       }
@@ -292,9 +356,29 @@ export class Relay {
     }
   }
 
+  /** Relays close idle or busy subscriptions. Without asking again, the feed would stop in silence. */
+  private reopen(id: string, s: SubState) {
+    if (!this.subs.has(id)) return;
+    if (Date.now() - s.sentAt > 60000) s.closes = 0;
+    const delay = Math.min(300000, (this.opts.baseDelay ?? 1000) * 2 ** Math.min(12, ++s.closes));
+    clearTimeout(s.reopen);
+    s.reopen = setTimeout(() => {
+      if (this.subs.has(id) && !s.sent && this.status === 'open') this.request(id, s);
+    }, delay * (0.8 + Math.random() * 0.4));
+  }
+
   private authenticate(): Promise<boolean> {
-    return (this.authing ??= (async () => {
-      const { challenge } = this;
+    if (this.authing) return this.authing;
+    const attempt = this.signIn().then((ok) => {
+      // A failed attempt must not stand in for the next one.
+      if (!ok && this.authing === attempt) this.authing = undefined;
+      return ok;
+    });
+    return (this.authing = attempt);
+  }
+  private signIn(): Promise<boolean> {
+    return (async () => {
+      const { challenge, ws } = this;
       if (!challenge || !this.opts.auth) return false;
       const event = await this.opts
         .auth(this.url, {
@@ -304,7 +388,8 @@ export class Relay {
           content: '',
         })
         .catch(() => null);
-      if (!event) return false;
+      // Signing can take a while; the connection may be another one by now.
+      if (!event || ws !== this.ws) return false;
       return new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           this.pending.delete(event.id);
@@ -322,6 +407,6 @@ export class Relay {
         });
         this.send(['AUTH', event]);
       });
-    })());
+    })();
   }
 }

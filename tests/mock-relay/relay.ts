@@ -14,6 +14,8 @@ export interface MockRelayOptions {
   refuse?: (e: NostrEvent) => string | null;
   /** Require NIP-42 authentication for everything. */
   requireAuth?: boolean;
+  /** Most events per filter. */
+  maxPage?: number;
   log?: boolean;
 }
 
@@ -109,6 +111,13 @@ export class MockRelay {
   dropConnections() {
     for (const ws of this.wss?.clients ?? []) ws.terminate();
   }
+  /** End every open subscription with a reason, as relays do when they are idle or busy. The socket stays open. */
+  closeSubs(reason: string) {
+    for (const [ws, subs] of this.subs) {
+      for (const id of subs.keys()) this.send(ws, ['CLOSED', id, reason]);
+      subs.clear();
+    }
+  }
   get connections() {
     return this.wss?.clients.size ?? 0;
   }
@@ -139,7 +148,7 @@ export class MockRelay {
     const out = new Map<string, NostrEvent>();
     const sorted = [...this.events.values()].sort((a, b) => b.created_at - a.created_at);
     for (const f of filters) {
-      let left = Math.min(f.limit ?? 500, 500);
+      let left = Math.min(f.limit ?? 500, this.options.maxPage ?? 500);
       const words = f.search?.toLowerCase().split(/\s+/).filter(Boolean);
       for (const e of sorted) {
         if (left <= 0) break;
