@@ -178,12 +178,15 @@ export class Nav {
     }
   };
   /** Closes everything above the tabs, then runs `then`. */
-  popToRoot = (then?: () => void) => {
+  popToRoot = (then?: () => void): void => {
+    if (this.leaving) return void this.after.push(() => this.popToRoot(then));
     const n = this.state.get().stack.length;
     if (!n) return then?.();
     if (then) this.after.push(then);
-    if (this.index > this.root) history.go(this.root - this.index);
-    else {
+    if (this.index > this.root) {
+      this.leaving = true;
+      history.go(this.root - this.index);
+    } else {
       this.state.set((s) => ({ ...s, stack: [] }));
       this.write('replace');
       this.after.splice(0).forEach((f) => f());
@@ -195,6 +198,8 @@ export class Nav {
    * from Home adds a history entry.
    */
   switchTab = (tab: TabId): void => {
+    // The browser takes a moment to go back. Going back once more meanwhile would undo this.
+    if (this.leaving) return void this.after.push(() => this.switchTab(tab));
     const s = this.state.get();
     if (s.stack.length) return this.popToRoot(() => this.switchTab(tab));
     if (s.tab === tab) {
@@ -202,7 +207,10 @@ export class Nav {
       return;
     }
     this.instant = true;
-    if (tab === 'home' && this.index > 0) return history.back();
+    if (tab === 'home' && this.index > 0) {
+      this.leaving = true;
+      return history.back();
+    }
     this.state.set({ tab, stack: [] });
     this.write(s.tab === 'home' ? 'push' : 'replace');
   };

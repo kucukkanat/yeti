@@ -99,3 +99,42 @@ describe('Nav', () => {
     expect(paths(n)).toEqual([]);
   });
 });
+
+describe('taps while going back is still under way', () => {
+  const note = links.note({ id: pk });
+  const quiet = async () => {
+    await new Promise((r) => setTimeout(r, 120));
+  };
+  it('switch the tab all the same', async () => {
+    const n = boot();
+    n.switchTab('bell');
+    n.push(note);
+    await quiet();
+    n.back();
+    n.switchTab('find');
+    await quiet();
+    expect(n.state.get()).toMatchObject({ tab: 'find', stack: [] });
+    expect(location.pathname).toBe(links.discover);
+  });
+  it('count from every tab, also right after going home', async () => {
+    const n = boot();
+    n.switchTab('bell');
+    await quiet();
+    n.switchTab('home');
+    n.switchTab('find');
+    await quiet();
+    expect(n.state.get()).toMatchObject({ tab: 'find', stack: [] });
+    n.push(note);
+    n.push(links.profile(pk));
+    await quiet();
+    n.switchTab('bell');
+    n.switchTab('find');
+    n.switchTab('bell');
+    await quiet();
+    expect(n.state.get()).toMatchObject({ tab: 'bell', stack: [] });
+    // One step away from Home, however much was tapped.
+    n.back();
+    await quiet();
+    expect(n.state.get()).toMatchObject({ tab: 'home', stack: [] });
+  });
+});
