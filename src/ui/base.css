@@ -24,7 +24,8 @@ body {
 /* Fixed so the page itself can never scroll or bounce; only screens do. */
 body {
   position: fixed;
-  inset: 0;
+  /* A phone on its side, or one with its clock at the side, needs that strip for itself. */
+  inset: 0 env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
   color: var(--fg);
   font: 500 18px/1.35 var(--font);
   letter-spacing: var(--tracking);
