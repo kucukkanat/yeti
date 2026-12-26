@@ -18,14 +18,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         if: hashFiles('package-lock.json') != ''
         with: { node-version: 22, cache: npm }
       - name: Build
         run: |
           if [ -f package-lock.json ]; then npm ci && npm test && npm run build; else mkdir -p dist && cp placeholder.html dist/index.html; fi
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with: { path: dist }
       - id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
