@@ -113,6 +113,7 @@ export default function SettingsScreen() {
       <Group>
         <Row to={links.connections} start={<Icon name="connections" />} title="Connections" sub="Where your notes are kept" />
         {useful && <Row to={paths.install} start={<Icon name="phone" />} title="Add to Home Screen" sub={`Open ${APP_NAME} like any other app`} />}
+        <Row to={links.muted} start={<Icon name="mute" />} title="Muted" sub="People, words, topics, conversations" />
         <Row to={paths.advanced} start={<Icon name="settings" />} title="Advanced" sub="Account key, public address, storage" />
       </Group>
       <Heading>Account</Heading>

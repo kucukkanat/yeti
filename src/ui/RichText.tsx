@@ -25,7 +25,7 @@ const Address = ({ label }: { label: string }) =>
   ));
 
 /** Falls back to its code when the picture does not load. */
-function Emoji({ name, url }: { name: string; url: string }) {
+export function Emoji({ name, url }: { name: string; url: string }) {
   const [broken, setBroken] = useState(false);
   return broken ? <>{name}</> : <img className={css['emoji']} src={url} alt={name} title={name} loading="lazy" decoding="async" draggable={false} onError={() => setBroken(true)} />;
 }

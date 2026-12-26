@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { links, nav, useRoute } from '@/app';
-import { client, nevent, parseEntity, uploadBlob, useEvent, useMe, useProfile } from '@/nostr';
-import { Avatar, Button, haptic, IconButton, QuoteCard, Screen, Spinner, toast, toastError, useScreen } from '@/ui';
+import { client, isAddressable, naddr, nevent, parseEntity, tagValue, uploadBlob, useEvent, useMe, useProfile } from '@/nostr';
+import { Avatar, Button, haptic, IconButton, QuoteCard, Screen, Spinner, TextField, toast, toastError, useScreen } from '@/ui';
 import css from './compose.module.css';
 import { cheer, firstNote } from './Cheer';
 import { draftKey, drafts, signing } from './drafts';
+import { newPoll, PollEditor, pollProblem, type PollForm } from './PollEditor';
 import { PictureCard, Pick, Ring } from './ComposeParts';
 import { flyToFeed } from './fly';
 import { markMentions } from './mentions';
@@ -15,7 +16,7 @@ import { useMentions } from './useMentions';
 const MOST = 4;
 
 /** Pictures are not part of a draft on disk. They only survive a failed send. */
-let kept: { key: string; pictures: Attachment[] } | undefined;
+let kept: { key: string; pictures: Attachment[]; poll: PollForm | null; warning: string | null } | undefined;
 
 export default function ComposeScreen() {
   const { query } = useRoute();
@@ -32,6 +33,9 @@ export default function ComposeScreen() {
 
   const [text, setText] = useState(query.get('text') ?? '');
   const [pictures, setPictures] = useState<Attachment[]>(() => (kept?.key === key ? kept.pictures : []));
+  const [poll, setPoll] = useState<PollForm | null>(() => (kept?.key === key ? kept.poll : null));
+  /** Null: not marked. Otherwise the reason, which may stay empty. */
+  const [warning, setWarning] = useState<string | null>(() => (kept?.key === key ? kept.warning : null));
   const [progress, setProgress] = useState<number | null>(null);
   const [restored, setRestored] = useState(false);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -96,7 +100,7 @@ export default function ComposeScreen() {
 
   const busy = progress !== null;
   const missing = (!!replyId && !replyTo) || (!!quoteId && !quote);
-  const ready = !!me && !busy && !missing && (!!text.trim() || pictures.length > 0 || !!quote);
+  const ready = !!me && !busy && !missing && (poll ? !!text.trim() && !pollProblem(poll) : !!text.trim() || pictures.length > 0 || !!quote);
 
   const post = async () => {
     if (!ready || !me) return;
@@ -118,7 +122,7 @@ export default function ComposeScreen() {
         return;
       }
     }
-    const content = [mentions.encode(text).trim(), ...urls, ...(quote ? [`nostr:${nevent(quote.id, client.store.seenOn(quote.id), quote.pubkey)}`] : [])].filter(Boolean).join('\n');
+    const content = [mentions.encode(text).trim(), ...urls, ...(quote ? [`nostr:${isAddressable(quote.kind) ? naddr(quote.kind, quote.pubkey, tagValue(quote, 'd') ?? '', client.store.seenOn(quote.id)) : nevent(quote.id, client.store.seenOn(quote.id), quote.pubkey)}`] : [])].filter(Boolean).join('\n');
     latest.current.done = true;
     const back = { text, named };
     const { tab, stack } = nav.state.get();
@@ -128,8 +132,8 @@ export default function ComposeScreen() {
     // Until it is signed, the draft is the only copy.
     const safe = drafts.save(me, key, back).catch(() => undefined);
     try {
-      const off = client.store.watch([{ kinds: [1], authors: [me] }], (c) => c.added.forEach((e) => toFeed && expectLanding(e)));
-      await signing(client.actions.post({ content, imeta, ...(replyTo ? { replyTo } : {}), ...(quote ? { quote } : {}) })).finally(off);
+      const off = client.store.watch([{ kinds: [1, 1068], authors: [me] }], (c) => c.added.forEach((e) => toFeed && expectLanding(e)));
+      await signing(client.actions.post({ content, imeta, ...(warning === null ? {} : { warning }), ...(poll ? { poll: { options: poll.options.map((o) => o.trim()).filter(Boolean), multiple: poll.multiple, endsAt: Math.floor(Date.now() / 1000) + poll.days * 86400 } } : {}), ...(replyTo ? { replyTo } : {}), ...(quote ? { quote } : {}) })).finally(off);
       await safe;
       void drafts.clear(me, key).catch(() => undefined);
       const first = !replyTo && (await firstNote(client, me).catch(() => false));
@@ -140,7 +144,7 @@ export default function ComposeScreen() {
       // Signing was refused or failed: nothing left this device. Keep the words and offer them again.
       await safe;
       toastError(e);
-      kept = { key, pictures };
+      kept = { key, pictures, poll, warning };
       nav.push(links.compose({ ...(replyTo ? { reply: replyTo } : {}), ...(quote ? { quote } : {}) }));
     }
   };
@@ -172,6 +176,8 @@ export default function ComposeScreen() {
                 f.dispatchEvent(new Event('input', { bubbles: true }));
               }}
             />
+            {!replyId && !quoteId && <IconButton icon="poll" label={poll ? 'Remove the poll' : 'Add a poll'} aria-pressed={!!poll} className={poll ? css['on'] : undefined} disabled={busy} onClick={() => setPoll(poll ? null : newPoll())} />}
+            <IconButton icon="alert" label={warning === null ? 'Mark as sensitive' : 'Not sensitive'} aria-pressed={warning !== null} className={warning === null ? undefined : css['on']} disabled={busy} onClick={() => setWarning(warning === null ? '' : null)} />
             {restored && (
               <Button
                 look="plain"
@@ -197,7 +203,7 @@ export default function ComposeScreen() {
             <span className={css['to']}>Your reply to {name}</span>
           </div>
         )}
-        <div ref={paper} className={css['paper']} data-attached={pictures.length || quoteId ? '' : undefined}>
+        <div ref={paper} className={css['paper']} data-attached={pictures.length || quoteId || poll || warning !== null ? '' : undefined}>
           {me && <Avatar pubkey={me} size={40} />}
           <div className={css['write']}>
             <div className={css['mirror']} aria-hidden="true" data-size={count > 220 ? 'small' : undefined}>
@@ -209,7 +215,7 @@ export default function ComposeScreen() {
               data-autofocus=""
               data-size={count > 220 ? 'small' : undefined}
               aria-label="Note text"
-              placeholder={replyId ? 'Your reply' : quoteId ? 'Say something about it' : 'What is happening near you?'}
+              placeholder={poll ? 'Ask a question' : replyId ? 'Your reply' : quoteId ? 'Say something about it' : 'What is happening near you?'}
               value={text}
               readOnly={busy}
               onChange={(e) => {
@@ -222,6 +228,12 @@ export default function ComposeScreen() {
             />
           </div>
         </div>
+        {warning !== null && (
+          <div className={css['extra']}>
+            <TextField label="Covered until someone chooses to look" placeholder="Why? Optional" maxLength={80} value={warning} readOnly={busy} onChange={(e) => setWarning(e.target.value)} />
+          </div>
+        )}
+        {poll && <PollEditor poll={poll} busy={busy} onChange={setPoll} />}
         {pictures.length > 0 && (
           <div className={css['pictures']} data-noswipe="">
             {pictures.map((p) => (

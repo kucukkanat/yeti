@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { links } from '@/app';
 import { longTime } from '@/lib/time';
 import { parseContent, useEvent, useProfile, type NostrEvent, type ParsedContent, type TimelineItem } from '@/nostr';
-import { authorTint, Avatar, Button, Link, MediaGrid, Name, NoteActions, NoteTime, Quotes, RichText, Sensitive, useCovered, useNavigate } from '@/ui';
+import { authorTint, Avatar, Button, Link, MediaGrid, Name, NoteActions, NoteTime, PollBox, Quotes, RichText, Sensitive, useCovered, useNavigate } from '@/ui';
 import css from './deck.module.css';
 
 /** Text sizes from the poster look down to comfortable reading. */
@@ -121,6 +121,7 @@ function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: 
           </Button>
         )}
         <div className={css['extras']} data-part="media">
+          {!covered && <PollBox note={note} />}
           {!covered && <Quotes content={content} />}
           {!covered && content.media.length > 0 && (
             <div className={css['photo']} style={{ '--photo': `${photoHeight(content)}px` } as React.CSSProperties}>

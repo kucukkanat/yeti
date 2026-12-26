@@ -2,11 +2,13 @@ import { useRef, type RefObject } from 'react';
 import { links } from '../../lib/links.ts';
 import { client } from '../../nostr/instance.ts';
 import { useNoteStats } from '../../nostr/hooks.ts';
+import type { Reaction } from '../../nostr/reactions.ts';
 import type { NostrEvent } from '../../nostr/types.ts';
 import { authorColor } from '../colors.ts';
 import { Pressable } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
 import { burst, calm, Count, haptic, move } from '../motion/index.ts';
+import { Emoji } from '../RichText.tsx';
 import { useNavigate, usePresent } from '../screen-context.ts';
 import { askToJoin, toast, toastError } from '../Toast.tsx';
 import { NoteMenu } from './NoteMenu.tsx';
@@ -71,7 +73,7 @@ export function NoteActions({ note, onReply, size = 22, more = false }: { note: 
       </Pressable>
       <Pressable className={`${css['action']} ${s.liked ? css['liked'] : ''}`} aria-label={`Like, ${s.likes}`} aria-pressed={s.liked} onClick={() => like(note, !s.liked, undefined, heart.current)}>
         <Effect ref={heart}>
-          <Icon name="like" size={size} filled={s.liked} />
+          {s.mine ? <Mine reaction={s.mine} size={size} /> : <Icon name="like" size={size} filled={s.liked} />}
         </Effect>
         <Count value={s.likes} />
       </Pressable>
@@ -79,6 +81,10 @@ export function NoteActions({ note, onReply, size = 22, more = false }: { note: 
     </div>
   );
 }
+/** The emoji someone chose, in the space of the heart. */
+export const Mine = ({ reaction, size }: { reaction: Reaction; size: number }) => (
+  <span style={{ display: 'grid', placeItems: 'center', width: size, height: size, fontSize: size * 0.85, lineHeight: 1 }}>{reaction.url ? <Emoji name={reaction.text} url={reaction.url} /> : reaction.text}</span>
+);
 const Effect = ({ ref, children }: { ref: RefObject<HTMLSpanElement | null>; children: React.ReactNode }) => (
   <span ref={ref} style={{ display: 'block' }}>
     {children}

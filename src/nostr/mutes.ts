@@ -15,7 +15,8 @@ export interface MuteRules {
   key: string;
 }
 
-const fold = (s: string) => s.normalize('NFKC').toLowerCase();
+/** How words and topics are compared. */
+export const fold = (s: string) => s.normalize('NFKC').toLowerCase();
 /** A letter or digit from a script that puts spaces between words. In the others a word can start anywhere. */
 const SPACED = String.raw`[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Arabic}\p{Script=Hebrew}\p{N}]`;
 const spaced = new RegExp(`^${SPACED}$`, 'u');

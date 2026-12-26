@@ -28,7 +28,7 @@ All tests run against the mock relay in `tests/mock-relay`. They never publish a
 
 ```
 src/app        shell, navigation, keyboard shortcuts
-src/features   screens: feed, account, messages, discover, media
+src/features   screens: feed, account, messages, discover, library, media
 src/ui         components, looks, motion
 src/nostr      relays, storage, accounts, signing, private messages
 src/lib        small helpers
@@ -49,6 +49,9 @@ Every push to `main` runs the unit tests, builds, and publishes `dist/` to GitHu
 ## Not here yet
 
 - Push notifications are on hold. Activity works while the app is open.
-- Zaps and long-form articles are not part of the first version.
+- Zaps.
+- Comments on articles. They can be read, liked, reposted, saved and shared.
+- Private entries in the saved list. Those written by other apps are kept but not shown.
+- Translation works where the browser has a translator of its own (Chrome on a computer). The menu item is missing elsewhere.
 
 The yeti's model, rig and animations are in `mascot/`.

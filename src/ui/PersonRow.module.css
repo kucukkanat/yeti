@@ -1,0 +1,41 @@
+.person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row-h);
+  padding: 8px 18px;
+}
+:global([data-mode='perched']) .person {
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--line);
+}
+.link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.words {
+  flex: 1;
+  min-width: 0;
+}
+.words b,
+.sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.words b {
+  font-weight: var(--weight-strong);
+}
+.sub {
+  font-size: var(--meta-size);
+  font-weight: var(--meta-weight);
+  color: var(--muted);
+}
+.emoji {
+  font-size: 24px;
+  line-height: 1;
+}

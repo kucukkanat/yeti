@@ -1,9 +1,10 @@
 import { cleanLine, parseContent } from '@/nostr';
+import { sentWhat } from './files';
 import { FILE, type Conversation, type Message } from './model';
 
 /** One line for lists. */
 export function preview(m: Message): string {
-  if (m.kind === FILE) return 'Sent a file';
+  if (m.kind === FILE) return sentWhat(m);
   const c = parseContent(m);
   return cleanLine(c.text, 140) || (c.media.length ? (c.media[0]!.kind === 'video' ? 'Sent a video' : 'Sent a picture') : c.tokens.length ? 'Shared something' : 'Empty message');
 }

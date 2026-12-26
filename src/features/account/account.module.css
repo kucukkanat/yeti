@@ -344,3 +344,16 @@
   display: block;
   border-radius: 50%;
 }
+
+.pinned {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 12px var(--gutter) 6px;
+  color: var(--muted);
+  font-size: var(--meta-size);
+  font-weight: 700;
+}
+:global([data-mode='perched']) .pinned {
+  padding-bottom: 0;
+}

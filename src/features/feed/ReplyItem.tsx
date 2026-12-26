@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { links } from '@/app';
 import { longTime } from '@/lib/time';
 import { parseContent, useIsHidden, useIsMuted, useNoteStats, useProfile, type NostrEvent } from '@/nostr';
-import { authorTint, Avatar, Count, FoldedText, Icon, like, Link, MediaGrid, MoreButton, NoteTime, Pressable, Quotes, Sensitive, useFeedMode } from '@/ui';
+import { authorTint, Avatar, Count, FoldedText, Icon, like, Link, MediaGrid, Mine, MoreButton, NoteTime, Pressable, Quotes, Sensitive, useFeedMode } from '@/ui';
 import css from './thread.module.css';
 
 interface Props {
@@ -66,7 +66,7 @@ export const ReplyItem = memo(function ReplyItem({ note, depth = 0, chosen = fal
               onClick={(e) => like(note, !s.liked, undefined, e.currentTarget.firstElementChild)}
             >
               <span style={{ display: 'block' }}>
-                <Icon name="like" size={18} filled={s.liked} />
+                {s.mine ? <Mine reaction={s.mine} size={18} /> : <Icon name="like" size={18} filled={s.liked} />}
               </span>
               <Count value={s.likes} />
             </Pressable>
