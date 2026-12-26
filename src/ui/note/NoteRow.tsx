@@ -11,6 +11,7 @@ import { MediaGrid } from '../Media.tsx';
 import { Name, RichText } from '../RichText.tsx';
 import { useNavigate } from '../screen-context.ts';
 import { MoreButton, NoteActions } from './NoteActions.tsx';
+import { PollBox } from './Poll.tsx';
 import { Quotes } from './Quote.tsx';
 import { Sensitive } from './Sensitive.tsx';
 import css from './note.module.css';
@@ -104,6 +105,7 @@ export const NoteRow = memo(function NoteRow({ note, repostedBy, actions = true 
           <div data-part="text">
             <FoldedText content={content} />
           </div>
+          <PollBox note={note} />
           <Quotes content={content} />
           {content.media.length > 0 && (
             <div className={css['media']}>

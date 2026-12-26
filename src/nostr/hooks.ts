@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import { useStore, useStorePart } from '../lib/store.ts';
+import type { Listing, MutedEntry } from './actions.ts';
 import type { NoteStats } from './client.ts';
 import { client } from './instance.ts';
 import { parseProfile, type Profile } from './profile.ts';
@@ -120,6 +121,23 @@ export function useIsMuted(pubkey: string): boolean {
   return useStorePart(client.actions.muteVersion, () => client.actions.isMuted(pubkey));
 }
 
+/** Changes when what is muted changes, for lists that ask client.actions themselves. */
+export const useMuteVersion = () => useStore(client.actions.muteVersion);
+
+/** Everything the mute list hides, in the order it was added. */
+export function useMutedEntries(): MutedEntry[] {
+  const version = useStore(client.actions.muteVersion);
+  const event = useReplaceable(Kind.Mutes, useMe());
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => client.actions.mutedEntries(), [version, event]);
+}
+/** Whether a note is saved, or pinned to the profile. */
+export function useIsListed(list: Listing, note: NostrEvent): boolean {
+  useReplaceable(list === 'save' ? Kind.Bookmarks : Kind.Pins, useMe());
+  useStore(client.actions.overlay);
+  return client.actions.isListed(list, note);
+}
+
 /** For quotes and single notes: hidden for who wrote it or for what it says. */
 export function useIsHidden(note: NostrEvent): boolean {
   return useStorePart(client.actions.muteVersion, () => client.actions.isHidden(note));
@@ -149,8 +167,9 @@ export function useThread(id: string, hints?: string[], author?: string): Thread
 }
 
 /** Raw live query for anything the other hooks do not cover. Newest first. */
-export function useEvents(filter: Filter | null): { events: NostrEvent[]; ready: boolean } {
+export function useEvents(filter: Filter | null, hints?: string[]): { events: NostrEvent[]; ready: boolean } {
   const key = filter && JSON.stringify(filter);
+  const near = hints?.join(' ') ?? '';
   const query = useMemo(() => {
     const f = key ? (JSON.parse(key) as Filter) : null;
     let snapshot: { events: NostrEvent[]; ready: boolean } = { events: f ? client.store.query(f) : [], ready: false };
@@ -164,14 +183,14 @@ export function useEvents(filter: Filter | null): { events: NostrEvent[]; ready:
         };
         const unwatch = client.store.watch([f], () => update(snapshot.ready));
         void client.loadCached(f);
-        const close = client.live([f], { onready: () => update(true) });
+        const close = client.live([f], { ...(near ? { hints: near.split(' ') } : {}), onready: () => update(true) });
         return () => {
           unwatch();
           close();
         };
       },
     };
-  }, [key]);
+  }, [key, near]);
   return useSyncExternalStore(query.subscribe, query.get, query.get);
 }
 

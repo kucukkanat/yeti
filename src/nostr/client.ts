@@ -8,6 +8,7 @@ import { Router } from './routing.ts';
 import { Session } from './session.ts';
 import { Timeline, type TimelineOptions } from './timeline.ts';
 import { Actions } from './actions.ts';
+import { readReaction, type Reaction } from './reactions.ts';
 import type { Filter, NostrEvent } from './types.ts';
 import { isAddressable, isEventShape, isReplaceable, Kind, reactionTarget, sameEvent, tagValue } from './types.ts';
 import { crypt, Verifier } from './crypto/index.ts';
@@ -77,6 +78,10 @@ export interface NoteStats {
   likes: number;
   liked: boolean;
   reposted: boolean;
+  /** Reactions other than a plain heart, most frequent first. They count as likes too. */
+  emoji: readonly (Reaction & { count: number })[];
+  /** What the signed-in person reacted with, when it is not a heart. */
+  mine?: Reaction;
 }
 /** Profiles hardly change: one that was looked up this recently is taken from disk. */
 const PEOPLE_FRESH = 6 * 3600;
@@ -84,7 +89,7 @@ const PEOPLE_FRESH = 6 * 3600;
 const MEMORY = 5000;
 const STATS_PAGE = 500;
 const settle = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
-const NO_STATS: NoteStats = { replies: 0, reposts: 0, likes: 0, liked: false, reposted: false };
+const NO_STATS: NoteStats = { replies: 0, reposts: 0, likes: 0, liked: false, reposted: false, emoji: [] };
 
 /** Everything the app knows about nostr, wired together. The UI talks to this through hooks.ts and actions.ts. */
 export class NostrClient {
@@ -526,12 +531,19 @@ export class NostrClient {
     const replies = new Set<string>();
     const likes = new Set<string>();
     const reposts = new Set<string>();
+    const emoji = new Map<string, { what: Reaction; who: Set<string> }>();
     for (const e of this.store.query({ '#e': [id] })) {
       if (e.kind === Kind.Note) {
         const marked = e.tags.find((t) => t[0] === 'e' && t[1] === id);
         if (marked?.[3] !== 'mention') replies.add(e.id);
       } else if (e.kind === Kind.Reaction && e.content !== '-') {
-        if (reactionTarget(e) === id) likes.add(e.pubkey);
+        if (reactionTarget(e) !== id) continue;
+        likes.add(e.pubkey);
+        const what = readReaction(e);
+        if (!what) continue;
+        const known = emoji.get(what.text) ?? { what, who: new Set<string>() };
+        known.who.add(e.pubkey);
+        emoji.set(what.text, known);
       } else if (e.kind === Kind.Repost || e.kind === Kind.GenericRepost) reposts.add(e.pubkey);
     }
     const o = this.actions.overlay.get();
@@ -542,11 +554,17 @@ export class NostrClient {
     };
     flip(likes, o[`like:${id}`]);
     flip(reposts, o[`repost:${id}`]);
-    const next = { replies: replies.size, likes: likes.size, reposts: reposts.size, liked: !!me && likes.has(me), reposted: !!me && reposts.has(me) };
+    const liked = !!me && likes.has(me);
+    const mine = liked ? [...emoji.values()].find((x) => x.who.has(me))?.what : undefined;
+    const next: NoteStats = {
+      replies: replies.size, likes: likes.size, reposts: reposts.size, liked, reposted: !!me && reposts.has(me),
+      emoji: [...emoji.values()].map((x) => ({ ...x.what, count: x.who.size })).sort((a, b) => b.count - a.count),
+      ...(mine ? { mine } : {}),
+    };
     const empty = !next.replies && !next.likes && !next.reposts;
     const old = hit?.value;
     // The same counts stay the same object, so nothing is drawn again for them.
-    const same = old && old.replies === next.replies && old.likes === next.likes && old.reposts === next.reposts && old.liked === next.liked && old.reposted === next.reposted;
+    const same = old && old.replies === next.replies && old.likes === next.likes && old.reposts === next.reposts && old.liked === next.liked && old.reposted === next.reposted && old.mine?.text === next.mine?.text && old.emoji.length === next.emoji.length && old.emoji.every((x, i) => x.text === next.emoji[i]!.text && x.count === next.emoji[i]!.count);
     const value = same ? old : empty ? NO_STATS : next;
     this.statsCache.set(id, { me, value, stale: false });
     return value;

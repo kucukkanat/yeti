@@ -3,7 +3,7 @@ import { links } from '@/app';
 import { createStore, useStore } from '@/lib/store';
 import { shortTime } from '@/lib/time';
 import { parseContent, useContacts, useMe, type NostrEvent } from '@/nostr';
-import { Avatar, Dot, EmptyState, Group, Heading, Icon, Link, move, Name, RichText, Row, Screen, Spinner, useScreen } from '@/ui';
+import { Avatar, Dot, EmptyState, Group, Heading, Icon, Link, Mine, move, Name, RichText, Row, Screen, Spinner, useScreen } from '@/ui';
 import type { Entry, Happening } from './activity';
 import { currentActivity, type ActivityState } from './activity-feed';
 import css from './activity.module.css';
@@ -123,8 +123,13 @@ const WORDS: Record<Happening, string> = {
   follow: 'followed you',
 };
 
+const phrase = ({ what, onReply, emoji }: Entry) => {
+  const words = emoji ? 'reacted to your note' : WORDS[what];
+  return onReply ? words.replace('your note', 'your reply') : words;
+};
+
 const EntryRow = memo(function EntryRow({ entry, fresh }: { entry: Entry; fresh: boolean }) {
-  const { people, what, words, onReply } = entry;
+  const { people, what, words } = entry;
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     if (fresh && ref.current) void move(ref.current).set({ scale: 0.4, rotate: -20 }).to({ scale: 1, rotate: 0 }, { spring: 'bouncy' });
@@ -139,7 +144,7 @@ const EntryRow = memo(function EntryRow({ entry, fresh }: { entry: Entry; fresh:
           <Avatar pubkey={people[0]!} size={40} />
           {(what === 'like' || what === 'repost') && (
             <span className={css['sign']} data-what={what}>
-              <Icon name={what} size={13} stroke={2.6} filled={what === 'like'} />
+              {entry.emoji ? <Mine reaction={entry.emoji} size={14} /> : <Icon name={what} size={13} stroke={2.6} filled={what === 'like'} />}
             </span>
           )}
         </span>
@@ -153,7 +158,7 @@ const EntryRow = memo(function EntryRow({ entry, fresh }: { entry: Entry; fresh:
               <Name pubkey={people[1]!} />
             </>
           )}
-          {others > 1 && ` and ${others} others`} <span className={css['what']}>{onReply ? WORDS[what].replace('your note', 'your reply') : WORDS[what]}</span>
+          {others > 1 && ` and ${others} others`} <span className={css['what']}>{phrase(entry)}</span>
         </>
       }
       {...(words ? { sub: <Words note={words} quiet={what === 'like' || what === 'repost'} /> } : {})}

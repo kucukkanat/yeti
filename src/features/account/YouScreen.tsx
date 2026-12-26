@@ -16,7 +16,7 @@ function Body({ account }: { account: Account }) {
   const profile = useProfile(pubkey);
   const following = useContacts();
   const { active } = useScreen();
-  const { state } = useTimeline(`profile:${pubkey}`, { filter: { kinds: [1, 6], authors: [pubkey] } });
+  const { state } = useTimeline(`profile:${pubkey}`, { filter: { kinds: [1, 6, 1068], authors: [pubkey] } });
   const recent = state.items.filter((i) => i.event).slice(0, 5);
   const install = useInstall();
   return (
@@ -31,7 +31,14 @@ function Body({ account }: { account: Account }) {
           </Link>
         }
       >
-        <span className={css['quiet']}>Following {following.length}</span>
+        <span style={{ display: 'flex', gap: 16, minHeight: 44, alignItems: 'center' }}>
+          <Link to={links.following(pubkey)} className={css['quiet']}>
+            Following {following.length}
+          </Link>
+          <Link to={links.followers(pubkey)} className={css['quiet']}>
+            Followers
+          </Link>
+        </span>
       </ProfileHead>
       {!backedUp && (
         <Link to={links.backup} className={css['warn']}>
@@ -44,6 +51,8 @@ function Body({ account }: { account: Account }) {
         </Link>
       )}
       <Group>
+        <Row to={links.saved} start={<Icon name="bookmark" />} title="Saved" />
+        <Row to={links.lists} start={<Icon name="list" />} title="Lists" sub="Feeds of people you choose" />
         <Connections active={active} />
         {install.useful && <Row to={paths.install} start={<Icon name="phone" />} title="Add to Home Screen" />}
         <Row to={links.settings} start={<Icon name="settings" />} title="Settings" />

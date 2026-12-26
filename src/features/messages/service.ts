@@ -1,6 +1,7 @@
 import { setBadge } from '@/app';
 import type { NostrClient } from '@/nostr/client';
 import { Kind } from '@/nostr/types';
+import { forgetFiles } from './files';
 import { currentInbox, Inbox } from './inbox';
 import { sortConversations, unreadCount } from './model';
 
@@ -28,6 +29,7 @@ export function start({ client, pubkey }: { client: NostrClient; pubkey: string 
     offs.forEach((f) => f());
     setBadge('chats', 0);
     if (currentInbox.get() === inbox) currentInbox.set(null);
+    forgetFiles();
     void inbox.stop();
   };
 }

@@ -77,8 +77,8 @@ export function TextArea({ label, hint, error, className, ...p }: TextareaHTMLAt
 }
 
 /** Growing input with a round send button. Give it to Screen as `footer`; it rides on the keyboard. */
-export function InputBar({ value, onChange, onSend, label, placeholder, sendLabel = 'Send', before }: { value: string; onChange(v: string): void; onSend(): void; label: string; placeholder?: string; sendLabel?: string; before?: ReactNode }) {
-  const ready = value.trim().length > 0;
+export function InputBar({ value, onChange, onSend, label, placeholder, sendLabel = 'Send', before, ready: extra = false }: { value: string; onChange(v: string): void; onSend(): void; label: string; placeholder?: string; sendLabel?: string; before?: ReactNode; /** There is something to send besides text. */ ready?: boolean }) {
+  const ready = extra || value.trim().length > 0;
   const field = useRef<HTMLTextAreaElement>(null);
   // Before 26.2 Safari does not know field-sizing, and the text would stay on one line.
   useLayoutEffect(() => {

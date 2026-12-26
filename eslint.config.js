@@ -3,7 +3,7 @@ import hooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import ts from 'typescript-eslint';
 
-const features = ['feed', 'account', 'messages', 'discover'];
+const features = ['feed', 'account', 'messages', 'discover', 'library'];
 
 export default ts.config(
   { ignores: ['dist', 'dist-mock', 'node_modules', 'design', '**/*.dc.html', '**/.wrangler', '**/node_modules'] },

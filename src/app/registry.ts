@@ -1,6 +1,7 @@
 import account from '../features/account/index.ts';
 import discover from '../features/discover/index.ts';
 import feed from '../features/feed/index.ts';
+import library from '../features/library/index.ts';
 import media from '../features/media/index.ts';
 import messages from '../features/messages/index.ts';
 import { links } from '../lib/links.ts';
@@ -9,7 +10,7 @@ import type { Feature, Route } from './feature.ts';
 import type { NavConfig, TabId } from './nav.ts';
 
 /** Fixed. Features add screens in their own index.ts, never here. */
-export const features: Feature[] = [feed, account, messages, discover, media];
+export const features: Feature[] = [feed, account, messages, discover, library, media];
 
 export const TABS: { id: TabId; label: string; icon: IconName; path: string }[] = [
   { id: 'home', label: 'Home', icon: 'home', path: links.home },

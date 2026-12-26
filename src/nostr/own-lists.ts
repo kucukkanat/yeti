@@ -3,7 +3,7 @@ import type { NostrClient } from './client.ts';
 import type { PoolSub } from './pool.ts';
 import { Kind, type NostrEvent } from './types.ts';
 
-const KINDS: number[] = [Kind.Profile, Kind.Contacts, Kind.Mutes, Kind.RelayList, Kind.DmRelays, Kind.MediaServers];
+const KINDS: number[] = [Kind.Profile, Kind.Contacts, Kind.Mutes, Kind.Pins, Kind.Bookmarks, Kind.RelayList, Kind.DmRelays, Kind.MediaServers];
 /** As many as we publish to; see Router.publishTargets. */
 const MAX_WRITE = 8;
 const RETRY = [15000, 30000, 60000, 120000, 300000];
@@ -148,6 +148,18 @@ export class OwnLists {
       await client.settled();
     }
     return store.replaceable(kind, me);
+  }
+
+  /** The same for one of many lists of a kind, told apart by their identifier. Those are not followed live, so it always asks. */
+  async latestNamed(kind: number, me: string, d: string): Promise<NostrEvent | undefined> {
+    const { client } = this;
+    const writes = this.writes(me);
+    const r = await client.fetch([{ kinds: [kind], authors: [me], '#d': [d] }], { relays: [...new Set([...writes, ...client.router.defaults])] });
+    if (!r.answered.length) throw new Error('You seem to be offline. Try again when you have a connection.');
+    const silent = writes.filter((u) => !r.answered.includes(u));
+    if (silent.length && silent.length * 2 >= writes.length) throw new Error(cannotTell(silent));
+    await client.settled();
+    return client.store.replaceable(kind, me, d);
   }
 
   /**

@@ -421,14 +421,18 @@ export class Inbox {
   /** Shows the message at once and delivers it in the background. Rejects only when it cannot be sent at all. */
   async send(key: string, text: string): Promise<void> {
     const content = text.trim();
-    if (!content) return;
+    if (content) await this.write(key, TEXT, content);
+  }
+  /** A file that is already stored, encrypted, at this address. The tags say how to open it. */
+  sendFile = (key: string, url: string, tags: string[][]): Promise<void> => this.write(key, FILE, url, tags);
+  private async write(key: string, kind: number, content: string, more: string[][] = []): Promise<void> {
     if (tooLong(content)) throw new Error('That message is too long. Split it in two.');
     // Times only count seconds. Always later than what is on screen, so an answer never sorts above the question
     // and the same word twice stays two messages.
     const above = this.state.get().conversations.get(key)?.messages.at(-1)?.at ?? 0;
     const ts = (this.lastSent = Math.max(nowSeconds(), this.lastSent + 1, above + 1));
-    const base = { pubkey: this.me, created_at: ts, kind: TEXT, tags: key.split(',').map((p) => ['p', p]), content };
-    const m: Message = { id: await rumorId(base), from: this.me, at: ts, ts, kind: TEXT, content, tags: base.tags, state: 'sending' };
+    const base = { pubkey: this.me, created_at: ts, kind, tags: [...key.split(',').map((p) => ['p', p]), ...more], content };
+    const m: Message = { id: await rumorId(base), from: this.me, at: ts, ts, kind, content, tags: base.tags, state: 'sending' };
     this.patch(key, (c) => ({ ...c, messages: mergeMessages(c.messages, [m]) }));
     this.mark(key, { accepted: true, readAt: ts });
     this.save(key);

@@ -14,7 +14,7 @@ import type { Signer } from './types.ts';
  */
 const KIND = 24133;
 /** Everything the app publishes, so a signer can ask its owner once instead of for every note. */
-const PERMISSIONS = [...[0, 1, 3, 5, 6, 7, 13, 10000, 10002, 10050, 10063, 22242, 24242, 27235].map((k) => `sign_event:${k}`), 'nip44_encrypt', 'nip44_decrypt', 'nip04_decrypt'].join(',');
+const PERMISSIONS = [...[0, 1, 3, 5, 6, 7, 13, 16, 1018, 1068, 1984, 10000, 10001, 10002, 10003, 10050, 10063, 22242, 24242, 27235, 30000].map((k) => `sign_event:${k}`), 'nip44_encrypt', 'nip44_decrypt', 'nip04_decrypt'].join(',');
 
 export interface RemoteOptions {
   /** The signer wants its owner to visit this page first. */

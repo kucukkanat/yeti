@@ -1,5 +1,6 @@
 import { useDeferredValue, useState } from 'react';
-import { Group, Heading, Screen } from '@/ui';
+import { links } from '@/app';
+import { Group, Heading, Icon, Row, Screen } from '@/ui';
 import css from './discover.module.css';
 import { useIdeas, useSearch } from './hooks.ts';
 import { Bones, PackCard, PersonRow, TopicRow } from './parts.tsx';
@@ -27,6 +28,10 @@ export default function DiscoverScreen() {
               ))}
             </section>
           )}
+          <Heading>Read</Heading>
+          <Group>
+            <Row to={links.articles} start={<Icon name="article" />} title="Articles" sub="From the people you follow" end={<Icon name="forward" size={18} />} />
+          </Group>
           <Heading>Topics</Heading>
           <Group>
             {ideas.topics.map((t) => (

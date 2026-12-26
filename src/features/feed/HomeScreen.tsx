@@ -24,7 +24,7 @@ export default function HomeScreen() {
   const trouble = useListsTrouble();
   const mode = useFeedMode();
   usePrefs();
-  const options = useMemo(() => (me && ready ? { filter: { kinds: [1, 6], authors: [...contacts, me] } } : null), [me, ready, contacts]);
+  const options = useMemo(() => (me && ready ? { filter: { kinds: [1, 6, 1068], authors: [...contacts, me] } } : null), [me, ready, contacts]);
   const { timeline, state } = useTimeline(`home:${me}`, options);
   const { items } = state;
 

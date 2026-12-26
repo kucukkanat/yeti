@@ -1,0 +1,227 @@
+.centre {
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.gone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding: 4px var(--gutter);
+  color: var(--muted);
+}
+.add {
+  display: flex;
+  gap: 10px;
+  padding: 0 14px 16px;
+}
+.add > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.add > button {
+  min-height: var(--field-h);
+}
+.faces {
+  flex: none;
+  display: flex;
+  width: 64px;
+}
+.faces > * + * {
+  margin-left: -16px;
+}
+.new {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  font-weight: 800;
+  color: var(--link);
+}
+
+.card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 16px var(--gutter);
+}
+:global([data-mode='perched']) .card {
+  border-bottom: 1px solid var(--line);
+}
+:global([data-mode='deck']) .card {
+  margin: 0 14px 10px;
+  padding: 18px;
+  border-radius: 28px;
+  background: var(--tint);
+}
+.cardWords {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.cardTitle {
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: var(--weight-title);
+  overflow-wrap: anywhere;
+}
+.summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: var(--meta-size);
+}
+.thumb {
+  flex: none;
+  width: 84px;
+  height: 84px;
+  border-radius: 18px;
+  object-fit: cover;
+}
+
+.article {
+  padding: 8px var(--gutter) 32px;
+  overflow-wrap: anywhere;
+}
+.article h1 {
+  margin: 16px 0 10px;
+  font-size: 34px;
+  line-height: 1.08;
+  letter-spacing: -0.8px;
+  font-weight: var(--weight-title);
+  text-wrap: balance;
+}
+.cover {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--radius-media);
+  object-fit: cover;
+}
+.lead {
+  font-size: 20px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.by {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 20px;
+}
+.by b {
+  display: block;
+}
+.prose {
+  font-size: 18px;
+  line-height: 1.55;
+  letter-spacing: 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.prose > * {
+  margin: 0 0 18px;
+}
+.prose :is(h2, h3, h4, h5, h6) {
+  margin: 30px 0 10px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: var(--weight-title);
+}
+.prose h2 {
+  font-size: 26px;
+}
+.prose h3 {
+  font-size: 22px;
+}
+.prose a {
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.prose :is(ul, ol) {
+  padding-inline-start: 26px;
+}
+.prose ul {
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose li {
+  margin-bottom: 6px;
+}
+.prose blockquote {
+  padding-inline-start: 16px;
+  border-inline-start: 4px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.prose blockquote > * + * {
+  margin-top: 12px;
+}
+.prose code {
+  padding: 2px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  font: 500 0.86em/1.5 ui-monospace, Menlo, monospace;
+}
+.prose pre {
+  overflow-x: auto;
+  touch-action: pan-x pan-y;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.prose pre code {
+  padding: 0;
+  background: none;
+  white-space: pre;
+}
+.prose hr {
+  margin: 28px auto;
+  width: 40%;
+  border: 0;
+  border-top: 2px solid var(--line);
+}
+.prose strong {
+  font-weight: 800;
+}
+.picture {
+  display: block;
+  max-width: 100%;
+  margin: 10px 0;
+}
+.picture img {
+  display: block;
+  max-width: 100%;
+  border-radius: var(--radius-media);
+}
+.tools {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+}
+.tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 52px;
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 23px;
+  background: var(--chip);
+  font-weight: 800;
+}
+.tools button[aria-pressed='true'] {
+  color: var(--link);
+}

@@ -1,4 +1,5 @@
 import { defineFeature, lazyScreen } from '@/app/feature';
+import { links } from '@/lib/links';
 import { paths } from './paths.ts';
 import './platform.ts';
 
@@ -12,6 +13,9 @@ export default defineFeature({
     { path: paths.start, screen: lazyScreen(() => import('./StartScreen')), label: 'People to follow' },
     { path: paths.startName, screen: lazyScreen(() => import('./StartNameScreen')), label: 'Your name' },
     { path: '/p/:id', screen: lazyScreen(() => import('./ProfileScreen')), tab: 'find', label: 'Profile' },
+    { path: '/p/:id/following', screen: lazyScreen(() => import('./PeopleScreens').then((m) => ({ default: m.FollowingScreen }))), tab: 'find', label: 'Following' },
+    { path: '/p/:id/followers', screen: lazyScreen(() => import('./PeopleScreens').then((m) => ({ default: m.FollowersScreen }))), tab: 'find', label: 'Followers' },
+    { path: links.muted, screen: lazyScreen(() => import('./MutedScreen')), tab: 'me', label: 'Muted' },
     { path: '/you/edit', screen: lazyScreen(() => import('./EditProfileScreen')), presentation: 'sheet', tab: 'me', label: 'Edit profile' },
     { path: '/you/backup', screen: lazyScreen(() => import('./BackupScreen')), tab: 'me', label: 'Backup' },
     { path: '/settings', screen: lazyScreen(() => import('./SettingsScreen')), tab: 'me', label: 'Settings' },

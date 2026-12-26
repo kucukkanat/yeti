@@ -1,10 +1,11 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { links, nav, Redirect, useRoute } from '@/app';
-import { client, parseContent, parseEntity, useMe, isHex64, useEvent, useProfile, useThread, type NostrEvent } from '@/nostr';
+import { client, Kind, parseContent, parseEntity, tagValue, useMe, isHex64, useEvent, useProfile, useThread, type NostrEvent } from '@/nostr';
 import { longTime } from '@/lib/time';
-import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, Quotes, RichText, Screen, Sensitive, Spinner, toastError, useFeedMode, useScreen } from '@/ui';
+import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, PollBox, Quotes, RichText, Screen, Sensitive, Spinner, toastError, useFeedMode, useScreen } from '@/ui';
 import { draftKey, drafts, signing } from './drafts';
 import { ReplyItem } from './ReplyItem';
+import { ReactionLine } from './ReactionLine';
 import { useMentions } from './useMentions';
 import css from './thread.module.css';
 
@@ -199,6 +200,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
       .finally(() => (latest.current.sending = false));
   };
 
+  if (focus?.kind === Kind.Article) return <Redirect to={links.article({ pubkey: focus.pubkey, identifier: tagValue(focus, 'd') ?? '' })} />;
   const content = focus && parseContent(focus);
   const long = (content?.text.length ?? 0) > 260;
   return (
@@ -251,6 +253,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
                   <RichText content={content} chips={!long} />
                 </div>
               )}
+              <PollBox note={focus} />
               <Quotes content={content} />
               {content.media.length > 0 && (
                 <div className={css['media']}>
@@ -259,6 +262,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
               )}
             </Sensitive>
             <div className={css['tools']}>
+              <ReactionLine note={focus} />
               <NoteActions note={focus} onReply={() => (setTarget(undefined), input()?.focus({ preventScroll: true }))} />
             </div>
           </article>

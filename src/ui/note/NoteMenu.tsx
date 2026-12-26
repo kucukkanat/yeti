@@ -2,9 +2,11 @@ import { APP_NAME } from '../../config-static.ts';
 import { shareUrl } from '../../lib/base.ts';
 import { links } from '../../lib/links.ts';
 import { parseContent } from '../../nostr/content.ts';
-import { useIsFollowing, useIsMuted, useMe, useProfile } from '../../nostr/hooks.ts';
+import { useIsFollowing, useIsListed, useIsMuted, useMe, useProfile } from '../../nostr/hooks.ts';
 import { client } from '../../nostr/instance.ts';
-import type { NostrEvent } from '../../nostr/types.ts';
+import { threadRefs } from '../../nostr/threads.ts';
+import { Kind, type NostrEvent } from '../../nostr/types.ts';
+import { canTranslate } from '../../lib/translate.ts';
 import { ActionSheet, type SheetAction } from '../ActionSheet.tsx';
 import { haptic, move } from '../motion/index.ts';
 import { useNavigate, usePresent } from '../screen-context.ts';
@@ -49,6 +51,17 @@ export async function removeNote(note: NostrEvent) {
   }
 }
 
+const sheets = () => import('./sheets.tsx');
+
+/** Puts a note or an article on the saved list, or takes it off. */
+export function save(note: NostrEvent, on: boolean) {
+  haptic(on ? 'success' : 'tick');
+  client.actions.setListed('save', note, on).then(
+    () => toast(on ? 'Saved' : 'No longer saved', { action: { label: 'Undo', run: () => void client.actions.setListed('save', note, !on).catch(toastError) } }),
+    toastError,
+  );
+}
+
 export function NoteMenu({ note }: { note: NostrEvent }) {
   const me = useMe();
   const go = useNavigate();
@@ -56,13 +69,25 @@ export function NoteMenu({ note }: { note: NostrEvent }) {
   const { name } = useProfile(note.pubkey);
   const following = useIsFollowing(note.pubkey);
   const muted = useIsMuted(note.pubkey);
+  const saved = useIsListed('save', note);
+  const pinned = useIsListed('pin', note);
   const { text } = parseContent(note);
   const mine = note.pubkey === me;
   const actions: SheetAction[] = [
+    ...(me ? [{ label: 'React with an emoji', icon: 'smile' as const, run: () => void sheets().then((m) => present(<m.ReactSheet note={note} />, 'React'), toastError) }] : []),
     { label: 'Quote', icon: 'repost', run: () => go(links.compose({ quote: note })) },
+    ...(me ? [{ label: saved ? 'Remove from saved' : 'Save', icon: 'bookmark' as const, run: () => save(note, !saved) }] : []),
     { label: 'Share', icon: 'share', now: true, run: () => void share(note) },
   ];
   if (text) actions.push({ label: 'Copy text', icon: 'copy', now: true, run: () => void copy(text, 'Text copied') });
+  if (text && canTranslate()) actions.push({ label: 'Translate', icon: 'translate', run: () => void sheets().then((m) => present(<m.TranslateSheet text={text} />, 'Translation'), toastError) });
+  actions.push({ label: 'Who liked and reposted', icon: 'like', run: () => go(links.reactions(note)) });
+  if (mine && note.kind === Kind.Note)
+    actions.push({
+      label: pinned ? 'Unpin from your profile' : 'Pin to your profile',
+      icon: 'pin',
+      run: () => void client.actions.setListed('pin', note, !pinned).then(() => toast(pinned ? 'No longer pinned' : 'Pinned to your profile'), toastError),
+    });
   if (mine)
     actions.push({
       label: 'Delete note',
@@ -90,6 +115,17 @@ export function NoteMenu({ note }: { note: NostrEvent }) {
           .then(() => toast(muted ? `${name} is no longer muted` : `You will not see ${name} any more`, { action: { label: 'Undo', run: () => void client.actions.setMuted(note.pubkey, muted).catch(toastError) } }), toastError);
       },
     });
+    if (me) {
+      const root = threadRefs(note).root?.id ?? note.id;
+      const set = (on: boolean) => client.actions.setMutedEntry('e', root, on);
+      actions.push({
+        label: 'Mute this conversation',
+        icon: 'mute',
+        danger: true,
+        run: () => void set(true).then(() => toast('You will not see this conversation any more', { action: { label: 'Undo', run: () => void set(false).catch(toastError) } }), toastError),
+      });
+      actions.push({ label: 'Report', icon: 'flag', danger: true, run: () => void sheets().then((m) => present(<m.ReportSheet pubkey={note.pubkey} note={note} />, 'Report'), toastError) });
+    }
   }
   return <ActionSheet title="Note" actions={actions} />;
 }
