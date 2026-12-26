@@ -13,6 +13,8 @@ export interface PullLook {
   release(refreshing: boolean, velocity: number): void;
   /** New notes are in (or not); shown for a moment before everything settles. */
   result(count: number): void;
+  /** Everything is on its way back to the top. */
+  leave?(): void;
   settled(): void;
 }
 
@@ -30,6 +32,7 @@ export function useStretchPull(scroller: RefObject<HTMLElement | null>, content:
     let alive = true;
     const body = () => move(content.current!);
     const back = () => {
+      latest.current.look.leave?.();
       void body()
         .to({ y: 0 }, { spring: 'gentle' })
         .then((ok) => {

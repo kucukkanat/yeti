@@ -1,6 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useEvent, useProfile, type TimelineItem, type TimelineState } from '@/nostr';
-import { Avatar, calm, EmptyState, hop, move, NoteRow, Pressable, Spinner } from '@/ui';
+import { Avatar, calm, EmptyState, hop, Mascot, move, NoteRow, Pressable, Spinner, wobble } from '@/ui';
 import { keepPlace, type RowLayout } from './layout';
 import css from './perched.module.css';
 import { takeLanding, type FeedView, type Place } from './place';
@@ -20,6 +20,12 @@ interface Props {
   tools: ReactNode;
 }
 const OVERSCAN = 500;
+/** Time between two jumps of the yeti while the servers are asked. */
+const JUMP = 460;
+/** From taking off to landing on the title. */
+const AIR = 150;
+/** How far his feet reach below the top of the title's box, down to its letters. */
+const STAND = 9;
 
 /** The list with people sitting on the edge of its header. Rows are virtual; only what is near the screen exists. */
 export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh, gestures, tools }: Props) {
@@ -29,6 +35,10 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   const header = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const flock = useRef<HTMLDivElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const yeti = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** The first picture needs only what can be seen; the rows around it follow. */
   const [near, setNear] = useState(true);
@@ -350,19 +360,56 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     };
   }, []);
   useCardGestures(scroller, gestures);
+  // Pulling brings the yeti in from above, arms up, until he stands on the title. He jumps on it while the
+  // servers are asked, says how it went, and leaves through the top again.
+  const pulled = useRef<number | undefined>(undefined);
+  const floor = useRef(0);
+  const jumping = useRef<ReturnType<typeof setInterval>>(undefined);
+  const landing = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [reaction, setReaction] = useState<{ pose: 'happy' | 'shrug'; n: number }>({ pose: 'happy', n: 0 });
+  const rest = () => {
+    clearInterval(jumping.current);
+    clearTimeout(landing.current);
+  };
+  useEffect(() => rest, []);
+  useLayoutEffect(() => {
+    if (found && words.current) void move(words.current).set({ x: -18, scale: 0.7, opacity: 0 }).to({ x: 0, scale: 1, opacity: 1 }, { spring: 'bouncy' });
+  }, [found]);
+  /** The title gives under his feet, and the people below feel it. */
+  const land = () => {
+    if (title.current) void move(title.current).kick({ scaleY: -3.2 });
+    birds(flock.current).forEach((b, i) => void move(b).to({ y: 0 }, { spring: 'bouncy', velocity: { y: -150 }, delay: i * 26 }));
+  };
+  const jump = () => {
+    if (yeti.current) void hop(yeti.current, 1.1);
+    landing.current = setTimeout(land, AIR);
+  };
   useStretchPull(scroller, content, refresh, {
     stretch: (p) => {
+      // The space above the title differs between phones.
+      if (pulled.current === undefined) floor.current = (parseFloat(getComputedStyle(header.current!).paddingTop) || 0) + STAND;
+      pulled.current = p;
       if (found) setFound(null);
-      birds(flock.current).forEach((b, i, all) => {
-        const out = i - (all.length - 1) / 2;
-        move(b).set({ scaleY: 1 + Math.min(1.5, p) * 0.34, scaleX: 1 - Math.min(1.5, p) * 0.1, x: out * p * 3.5, rotate: out * p * 1.6 });
-      });
+      if (stage.current) move(stage.current).set({ y: Math.min(1, p) * floor.current });
+      if (yeti.current) move(yeti.current).set({ y: 0, scaleY: 1 + Math.max(0, p - 1) * 0.12 });
     },
-    release: (yes) =>
-      birds(flock.current).forEach((b, i) => void move(b).to({ scaleX: 1, scaleY: 1, x: 0, y: 0, rotate: 0 }, { spring: 'bouncy', velocity: { y: yes ? -760 : -180, scaleY: 3 }, delay: i * 34 })),
+    release: (yes) => {
+      pulled.current = undefined;
+      if (!yes) return void (yeti.current && move(yeti.current).to({ scaleY: 1 }));
+      if (stage.current) void move(stage.current).to({ y: floor.current });
+      rest();
+      if (calm()) return;
+      jump();
+      jumping.current = setInterval(jump, JUMP);
+    },
     result: (n) => {
+      clearInterval(jumping.current);
       setFound(n ? `${n} new` : 'Nothing new yet');
-      if (n) birds(flock.current).forEach((b, i) => void move(b).to({ y: 0 }, { spring: 'bouncy', velocity: { y: -420 }, delay: i * 40 }));
+      setReaction((r) => ({ pose: n ? 'happy' : 'shrug', n: r.n + 1 }));
+      if (!n && yeti.current) void wobble(yeti.current);
+    },
+    leave: () => {
+      if (stage.current) void move(stage.current).to({ y: 0 }, { spring: 'gentle' });
     },
     settled: () => setFound(null),
   });
@@ -386,11 +433,16 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
       <div ref={scroller} className={css['list']} data-scroller="">
         <div ref={content}>
           <header ref={header} className={css['header']} data-part="header">
-            <span role="status" className={css['found']}>
-              {found}
-            </span>
+            <div ref={stage} className={css['stage']}>
+              <div ref={yeti} className={css['yeti']}>
+                <Mascot size={104} pull={pulled} react={reaction} pokeable={false} />
+              </div>
+              <span role="status" className={css['found']}>
+                <span ref={words}>{found}</span>
+              </span>
+            </div>
             <div className={css['title']} data-away={bar ? '' : undefined}>
-              <h1 aria-hidden="true">Following</h1>
+              <h1 ref={title} aria-hidden="true">Following</h1>
               {tools}
             </div>
             <div ref={flock} className={css['flock']} data-noswipe="">

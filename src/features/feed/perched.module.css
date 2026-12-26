@@ -23,13 +23,28 @@
   height: 260px;
   background: var(--header);
 }
-.found {
+/* Out of sight above the header; pulling moves it down until his feet are on the title. */
+.stage {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% - 34px);
-  text-align: center;
-  font-weight: 800;
+  left: 52px;
+  right: 20px;
+  bottom: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+.yeti {
+  flex: none;
+  transform-origin: 50% 94%;
+}
+.found {
+  font-size: 20px;
+  font-weight: 900;
+}
+.found span {
+  display: inline-block;
+  transform-origin: 0 50%;
 }
 .title {
   display: flex;
@@ -45,6 +60,7 @@
   font-weight: 900;
   letter-spacing: -1px;
   line-height: 1.05;
+  transform-origin: 50% 100%;
 }
 /* Clipped at the bottom only, so people can hop above the row and duck below the edge. */
 .flock {

@@ -91,6 +91,8 @@ test('feed: pull to refresh shows what is new and springs back', async ({ open, 
     check((await reading(page)).includes(`Pulled in, ${mode}`), `${mode}: newest note on top (${await reading(page)})`);
     const y = await page.locator(`${SCROLLER} > div`).evaluate((e: HTMLElement) => e.getBoundingClientRect().top);
     check(Math.abs(y) < 1, `${mode}: back at rest (${y})`);
+    const feet = await page.locator(`${SCROLLER} [data-pose]`).first().evaluate((e: HTMLElement) => e.getBoundingClientRect().bottom);
+    check(feet < 1, `${mode}: the yeti is out of sight again (${feet})`);
   }
 });
 
