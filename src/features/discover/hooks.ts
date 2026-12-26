@@ -1,0 +1,149 @@
+import { useEffect, useMemo, useState } from 'react';
+import { SEARCH_RELAYS } from '@/config';
+import { useStore } from '@/lib/store';
+import { nowSeconds } from '@/lib/time';
+import { client, Kind, useContacts, useEvents, useListsReady, useMe, type NostrEvent } from '@/nostr';
+import { askRelays, lookUpAddress, pickNotes, rankPeople, readQuery, warmUp, type Lookup, type Query } from './search.ts';
+import { choosePacks, countFriends, matchTopics, suggestPeople, suggestTopics, type Pack, type Suggestion, type TopicIdea } from './suggest.ts';
+
+/** Contact lists of the people you follow, for "followed by" counts. */
+function useFriends(): Map<string, number> {
+  const contacts = useContacts();
+  const some = useMemo(() => contacts.slice(0, 120), [contacts]);
+  const { events } = useEvents(some.length ? { kinds: [Kind.Contacts], authors: some } : null);
+  return useMemo(() => countFriends(events), [events]);
+}
+
+export interface Ideas {
+  packs: Pack[];
+  topics: TopicIdea[];
+  people: Suggestion[];
+  friends: ReadonlyMap<string, number>;
+  ready: boolean;
+}
+/** What Discover shows before anyone types. The lists settle once loaded: following someone does not make them jump. */
+export function useIdeas(): Ideas {
+  const me = useMe();
+  const contacts = useContacts();
+  const listsReady = useListsReady();
+  const muted = useStore(client.actions.muteVersion);
+  const { events, ready } = useEvents({ kinds: [Kind.FollowPack], limit: 60 });
+  const friends = useFriends();
+  // Whoever was followed when the screen opened. Later taps keep their row, with a changed button.
+  const [initial, setInitial] = useState<{ me: string | null; follows: ReadonlySet<string> } | null>(null);
+  if (listsReady && initial?.me !== me) setInitial({ me, follows: new Set(contacts) });
+  const follows = initial?.follows ?? NOBODY;
+  // Their recent notes say which topics are alive around you. Asked for once, not kept open.
+  const [read, setRead] = useState(0);
+  useEffect(() => {
+    if (!follows.size) return;
+    let on = true;
+    const filter = { kinds: [Kind.Note], authors: [...follows], since: nowSeconds() - 14 * 86400, limit: 200 };
+    const seen = () => on && setRead((n) => n + 1);
+    void client.loadCached(filter).then(seen);
+    void client.fetch([filter]).then(seen);
+    return () => {
+      on = false;
+    };
+  }, [follows]);
+
+  return useMemo(() => {
+    void [muted, read];
+    const { isMuted } = client.actions;
+    const packs = choosePacks(events, { follows, isMuted });
+    const known = client.store.query({ kinds: [Kind.Note], authors: [...follows] });
+    return {
+      packs,
+      friends,
+      people: suggestPeople(friends, packs, (p) => p === me || follows.has(p) || isMuted(p)),
+      topics: suggestTopics(known, nowSeconds() - 14 * 86400),
+      ready: listsReady && ready,
+    };
+  }, [events, friends, follows, me, muted, read, listsReady, ready]);
+}
+const NOBODY: ReadonlySet<string> = new Set();
+
+export interface Results {
+  query: Query;
+  people: string[];
+  notes: NostrEvent[];
+  topics: TopicIdea[];
+  lookup?: Lookup;
+  /** 'local' means no search relay answered, so only this device was searched. */
+  status: 'searching' | 'done' | 'local';
+}
+
+/** Answers from this device at once, from search relays a moment later. */
+export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'>): Results {
+  const query = useMemo(() => readQuery(input), [input]);
+  const text = query.type === 'text' || query.type === 'address' ? query.text : query.type === 'topic' ? query.tag : '';
+  const address = query.type === 'address' ? query.address : '';
+  const contacts = useContacts();
+  const follows = useMemo(() => new Set(contacts), [contacts]);
+  const [remote, setRemote] = useState<{ text: string; status: Results['status']; rank: ReadonlyMap<string, number> }>({ text: '', status: 'searching', rank: new Map() });
+  const [lookup, setLookup] = useState<{ address: string; result: Lookup }>();
+  /** Bumps when something new may match. */
+  const [version, setVersion] = useState(0);
+
+  const typing = text !== '';
+  useEffect(() => {
+    if (typing) void warmUp(client).then(() => setVersion((v) => v + 1));
+  }, [typing]);
+  useEffect(() => {
+    if (text.length < 2) return;
+    const rank = new Map<string, number>();
+    let run: ReturnType<typeof askRelays> | undefined;
+    let tick: ReturnType<typeof setTimeout> | undefined;
+    const wait = setTimeout(() => {
+      setRemote({ text, status: 'searching', rank });
+      run = askRelays(client, SEARCH_RELAYS, text, (e, at) => {
+        if (e.kind === Kind.Profile) rank.set(e.pubkey, Math.min(at, rank.get(e.pubkey) ?? Infinity));
+        // Results trickle in; show them in a few steps rather than one by one.
+        tick ??= setTimeout(() => {
+          tick = undefined;
+          setVersion((v) => v + 1);
+        }, 120);
+      });
+      let on = true;
+      const { stop } = run;
+      run.stop = () => {
+        on = false;
+        stop();
+      };
+      void run.done.then(({ answered }) => on && setRemote({ text, status: answered ? 'done' : 'local', rank: new Map(rank) }));
+    }, 260);
+    return () => {
+      clearTimeout(wait);
+      clearTimeout(tick);
+      run?.stop();
+    };
+  }, [text]);
+  useEffect(() => {
+    if (!address) return;
+    let on = true;
+    const t = setTimeout(() => void lookUpAddress(address).then((result) => on && setLookup({ address, result })), 350);
+    return () => {
+      on = false;
+      clearTimeout(t);
+    };
+  }, [address]);
+
+  const status = text.length < 2 ? 'done' : remote.text === text ? remote.status : 'searching';
+  const found = useMemo(() => {
+    void version;
+    if (!text) return { people: [], notes: [] };
+    const { isMuted } = client.actions;
+    const rank = remote.text === text ? remote.rank : new Map<string, number>();
+    return {
+      people: rankPeople(client.store.query({ kinds: [Kind.Profile] }), text, follows, ideas.friends, rank).filter((p) => !isMuted(p)),
+      notes: text.length < 2 ? [] : pickNotes(client.store.query({ kinds: [Kind.Note] }), text, isMuted),
+    };
+  }, [text, version, remote, follows, ideas.friends]);
+  return {
+    query,
+    ...found,
+    topics: text ? matchTopics(text, ideas.topics) : [],
+    ...(lookup && lookup.address === address ? { lookup: lookup.result } : {}),
+    status,
+  };
+}

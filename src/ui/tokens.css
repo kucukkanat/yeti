@@ -1,0 +1,229 @@
+/*
+ * Two looks share one set of names. data-mode is the feed mode, data-theme is resolved to light or dark by prefs.ts.
+ * Components only use these variables, so they work in all four combinations.
+ */
+:root {
+  --ease-screen: cubic-bezier(0.32, 0.72, 0, 1);
+  --screen-ms: 420ms;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --kb: 0px;
+  --column: 480px;
+}
+
+:root[data-mode='deck'] {
+  --font: 'Rethink Sans Variable', 'Rethink Sans', -apple-system, 'Segoe UI', sans-serif;
+  --tracking: 0;
+  --weight-strong: 800;
+  --weight-title: 800;
+  --title-size: 46px;
+  --title-line: 1;
+  --title-tracking: -1.6px;
+  --title-pad: 30px 22px 22px;
+  --heading-size: 30px;
+  --heading-pad: 28px 22px 10px;
+  --meta-size: 16px;
+  --meta-weight: 500;
+  --gutter: 22px;
+  --radius-card: 34px;
+  --radius-media: 24px;
+  --radius-sheet: 36px;
+  --field-h: 54px;
+  --field-size: 18px;
+  --field-weight: 600;
+  --button-h: 44px;
+  --button-size: 18px;
+  --button-weight: 800;
+  --row-h: 72px;
+  --bar-h: 66px;
+  --nav-space: 150px;
+  --header-h: 64px;
+}
+:root[data-mode='perched'] {
+  --font: ui-rounded, 'SF Pro Rounded', 'Nunito Variable', Nunito, -apple-system, sans-serif;
+  --tracking: -0.1px;
+  --weight-strong: 800;
+  --weight-title: 900;
+  --title-size: 38px;
+  --title-line: 1.05;
+  --title-tracking: -1px;
+  --title-pad: 26px 20px 14px;
+  --heading-size: 24px;
+  --heading-pad: 26px 20px 6px;
+  --meta-size: 15px;
+  --meta-weight: 400;
+  --gutter: 20px;
+  --radius-card: 0px;
+  --radius-media: 22px;
+  --radius-sheet: 28px;
+  --field-h: 44px;
+  --field-size: 17px;
+  --field-weight: 500;
+  --button-h: 36px;
+  --button-size: 15px;
+  --button-weight: 700;
+  --row-h: 60px;
+  --bar-h: 60px;
+  --nav-space: 120px;
+  --header-h: 52px;
+}
+
+:root[data-mode='deck'][data-theme='light'] {
+  color-scheme: light;
+  --page: #10162f;
+  --bg: #ddf1ff;
+  --bg-push: #f3f6fb;
+  --bg-sheet: #ffe27a;
+  --home: #10162f;
+  --card: #ffffff;
+  --fg: #10162f;
+  --muted: #333a57;
+  --line: transparent;
+  --accent: #10162f;
+  --on-accent: #ffffff;
+  --link: #2447e8;
+  --soft: #e3e8f4;
+  --on-soft: #10162f;
+  --field: #ffffff;
+  --on-field: #10162f;
+  --like: #a80f43;
+  --danger: #a80f43;
+  --dot: #2447e8;
+  --chip: rgb(255 255 255 / 0.55);
+  --toast: #10162f;
+  --on-toast: #ffffff;
+  --nav: #10162f;
+  --nav-blob: #ffffff;
+  --nav-on: #10162f;
+  --nav-off: #d5dcf2;
+  --compose: #ffffff;
+  --on-compose: #10162f;
+  --mine: #10162f;
+  --on-mine: #ffffff;
+  --theirs: #ffffff;
+  --on-theirs: #10162f;
+}
+:root[data-mode='deck'][data-theme='dark'] {
+  color-scheme: dark;
+  --page: #070b1c;
+  --bg: #0e1430;
+  --bg-push: #0b1024;
+  --bg-sheet: #2b2356;
+  --home: #070b1c;
+  --card: #1a2246;
+  --fg: #f1f4ff;
+  --muted: #b3bcdb;
+  --line: transparent;
+  --accent: #f1f4ff;
+  --on-accent: #10162f;
+  --link: #bccaff;
+  --soft: #2c3663;
+  --on-soft: #f1f4ff;
+  --field: #232c55;
+  --on-field: #f1f4ff;
+  --like: #ffb3cb;
+  --danger: #ffb3cb;
+  --dot: #8fa5ff;
+  --chip: rgb(255 255 255 / 0.1);
+  --toast: #f1f4ff;
+  --on-toast: #10162f;
+  --nav: #232c55;
+  --nav-blob: #f1f4ff;
+  --nav-on: #10162f;
+  --nav-off: #d5dcf2;
+  --compose: #f1f4ff;
+  --on-compose: #10162f;
+  --mine: #f1f4ff;
+  --on-mine: #10162f;
+  --theirs: #232c55;
+  --on-theirs: #f1f4ff;
+}
+:root[data-mode='perched'][data-theme='light'] {
+  color-scheme: light;
+  --page: #ffffff;
+  --bg: #ffffff;
+  --bg-push: #ffffff;
+  --bg-sheet: #ffffff;
+  --home: #ffffff;
+  --card: transparent;
+  --fg: #25100a;
+  --muted: #636366;
+  --line: #e6dcd8;
+  --accent: #ff7a50;
+  --on-accent: #25100a;
+  --link: #b5330a;
+  --soft: #f6ece8;
+  --on-soft: #25100a;
+  --field: #eeeef0;
+  --on-field: #25100a;
+  --like: #c2143c;
+  --danger: #c2143c;
+  --dot: #b5330a;
+  --chip: transparent;
+  --toast: #28282c;
+  --on-toast: #ffffff;
+  --nav: rgb(250 250 252 / 0.82);
+  --nav-blob: #ffd9ca;
+  --nav-on: #8f2604;
+  --nav-off: #4a3730;
+  --compose: #ff7a50;
+  --on-compose: #25100a;
+  --mine: #ff7a50;
+  --on-mine: #25100a;
+  --theirs: #f6ece8;
+  --on-theirs: #25100a;
+  --header: #ff7a50;
+  --on-header: #25100a;
+  --panel: #ffe6dc;
+}
+:root[data-mode='perched'][data-theme='dark'] {
+  color-scheme: dark;
+  --page: #1a1019;
+  --bg: #1a1019;
+  --bg-push: #1a1019;
+  --bg-sheet: #281a26;
+  --home: #1a1019;
+  --card: transparent;
+  --fg: #fbeeea;
+  --muted: #bfaeb0;
+  --line: #3a2935;
+  --accent: #ff7a50;
+  --on-accent: #25100a;
+  --link: #ff9e7d;
+  --soft: #3a2832;
+  --on-soft: #fbeeea;
+  --field: #35232f;
+  --on-field: #fbeeea;
+  --like: #ff8ba3;
+  --danger: #ff8ba3;
+  --dot: #ff9e7d;
+  --chip: transparent;
+  --toast: #f6e9e5;
+  --on-toast: #25100a;
+  --nav: rgb(52 35 47 / 0.86);
+  --nav-blob: #7a3018;
+  --nav-on: #ffe1d5;
+  --nav-off: #dccbc8;
+  --compose: #ff7a50;
+  --on-compose: #25100a;
+  --mine: #ff7a50;
+  --on-mine: #25100a;
+  --theirs: #3a2832;
+  --on-theirs: #fbeeea;
+  --header: #7a2e17;
+  --on-header: #fff1ea;
+  --panel: #33212c;
+}
+:root[data-mode='deck'] {
+  --header: var(--bg);
+  --on-header: var(--fg);
+  --panel: var(--card);
+}
+
+/* Per-author colour: spread authorVars(pubkey) on an element and use --tint. */
+[data-author] {
+  --tint: var(--tint-light);
+}
+:root[data-theme='dark'] [data-author] {
+  --tint: var(--tint-dark);
+}

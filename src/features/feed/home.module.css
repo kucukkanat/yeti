@@ -1,0 +1,142 @@
+.root {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+}
+/* Shows around a card that tilts away. */
+.wash {
+  position: absolute;
+  inset: 0;
+  background: var(--home);
+  transition: background-color 0.4s;
+}
+.corner {
+  position: absolute;
+  z-index: 2;
+  top: max(23px, calc(var(--safe-top) + 11px));
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pill {
+  min-height: 44px;
+  padding: 0 17px;
+  border-radius: 22px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+:global([data-mode='perched']) .pill {
+  min-height: 40px;
+  background: var(--on-header);
+  color: var(--header);
+}
+.switch {
+  background: var(--chip);
+}
+:global([data-mode='perched']) .switch {
+  background: color-mix(in srgb, var(--on-header) 12%, transparent);
+}
+.center {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  padding-bottom: var(--nav-space);
+  color: var(--fg);
+  background: var(--bg);
+}
+.find {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 23px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 800;
+}
+.ghostCard {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: max(22px, calc(var(--safe-top) + 10px)) 24px calc(var(--nav-space) + 80px);
+  background: var(--bg);
+  color: var(--fg);
+}
+.ghostHead {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.ghostHead span,
+.ghostRow span {
+  flex: 1;
+  display: grid;
+  gap: 8px;
+}
+.ghostText {
+  margin-top: auto;
+  display: grid;
+  gap: 9px;
+}
+.ghostList {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+}
+.ghostTop {
+  height: 155px;
+  height: calc(max(44px, var(--safe-top) + 24px) + 111px);
+  padding: max(44px, calc(var(--safe-top) + 24px)) 20px 0;
+  background: var(--header);
+  color: var(--on-header);
+  font-size: 38px;
+  font-weight: 900;
+  letter-spacing: -1px;
+  line-height: 1.05;
+}
+.ghostRow {
+  display: flex;
+  gap: 12px;
+  padding: 16px 20px 26px;
+  border-bottom: 1px solid var(--line);
+}
+.ghostCard b,
+.ghostRow b {
+  flex: none;
+  width: 44px;
+  height: 42px;
+  border-radius: 50% 50% 0 0;
+}
+.ghostCard i,
+.ghostCard b,
+.ghostRow i,
+.ghostRow b {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+}
+.ghostCard i,
+.ghostRow i {
+  border-radius: 9px;
+}
+.ghostCard i::after,
+.ghostRow i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in srgb, var(--bg) 60%, transparent), transparent 80%);
+  transform: translateX(-100%);
+  animation: sweep 1.3s infinite;
+}
+@keyframes sweep {
+  to {
+    transform: translateX(100%);
+  }
+}

@@ -1,0 +1,33 @@
+.app {
+  position: relative;
+  height: 100%;
+  max-width: var(--column);
+  margin: 0 auto;
+  overflow: clip;
+  background: var(--page);
+}
+@media (min-width: 700px) {
+  .app {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+}
+.tabs {
+  position: absolute;
+  inset: 0;
+}
+.pane {
+  position: absolute;
+  inset: 0;
+  contain: layout paint style;
+}
+.pane[data-hidden] {
+  visibility: hidden;
+}
+.blank {
+  position: absolute;
+  inset: 0;
+  background: var(--bg-push);
+}
+.sheetBlank {
+  height: 200px;
+}

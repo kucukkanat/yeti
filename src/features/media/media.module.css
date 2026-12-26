@@ -1,0 +1,81 @@
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  color: #fff;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.shade {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+.track {
+  position: absolute;
+  inset: 0;
+}
+.page {
+  position: absolute;
+  inset-block: 0;
+  display: grid;
+  place-items: center;
+}
+.item {
+  position: relative;
+  flex: none;
+}
+.item :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.top,
+.alt {
+  transition: opacity 0.18s;
+}
+.viewer[data-bare] :is(.top, .alt),
+.viewer[data-leaving] :is(.top, .alt) {
+  opacity: 0;
+  pointer-events: none;
+}
+.top {
+  position: absolute;
+  inset: max(12px, var(--safe-top)) 14px auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.round {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: rgb(40 40 46 / 0.82);
+  color: #fff;
+}
+.count {
+  padding: 6px 14px;
+  border-radius: 16px;
+  background: rgb(40 40 46 / 0.82);
+  font-size: 15px;
+  font-weight: 700;
+}
+.alt {
+  position: absolute;
+  inset: auto 14px max(18px, var(--safe-bottom));
+  max-width: 560px;
+  max-height: 30vh;
+  margin: 0 auto;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 12px 18px;
+  border-radius: 22px;
+  background: rgb(30 30 36 / 0.86);
+  font-size: 16px;
+}

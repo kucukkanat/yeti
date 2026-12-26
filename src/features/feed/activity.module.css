@@ -1,0 +1,55 @@
+.face {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.sign {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--like);
+  background: var(--soft);
+  box-shadow: 0 0 0 2.5px var(--card);
+}
+:global([data-mode='perched']) .sign {
+  box-shadow: 0 0 0 2.5px var(--bg);
+}
+.sign[data-what='repost'] {
+  color: var(--link);
+}
+.what {
+  font-size: var(--meta-size);
+  font-weight: var(--meta-weight);
+  color: var(--muted);
+}
+.words {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  margin-top: 2px;
+  font-size: 18px;
+  color: var(--fg);
+}
+.words[data-quiet] {
+  -webkit-line-clamp: 1;
+  color: var(--muted);
+}
+:global([data-mode='perched']) .words {
+  font-size: 15px;
+}
+.start {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 0 22px;
+  border-radius: 23px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 800;
+}

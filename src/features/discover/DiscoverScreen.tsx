@@ -1,0 +1,44 @@
+import { useState } from 'react';
+import { Group, Heading, Screen } from '@/ui';
+import css from './discover.module.css';
+import { useIdeas, useSearch } from './hooks.ts';
+import { Bones, PackCard, PersonRow, TopicRow } from './parts.tsx';
+import { SearchResults } from './Results.tsx';
+import { SearchField } from './SearchField.tsx';
+
+/** Packs, topics and people worth following. Typing swaps them for results in place. */
+export default function DiscoverScreen() {
+  const [input, setInput] = useState('');
+  const ideas = useIdeas();
+  const found = useSearch(input, ideas);
+  return (
+    <Screen title="Discover">
+      <SearchField value={input} onChange={setInput} />
+      {found.query.type !== 'empty' ? (
+        <SearchResults found={found} input={input} />
+      ) : (
+        <>
+          {ideas.packs.length > 0 && (
+            <section className={css['packs']} aria-label="Follow packs">
+              {ideas.packs.map((p) => (
+                <PackCard key={p.id} pack={p} />
+              ))}
+            </section>
+          )}
+          <Heading>Topics</Heading>
+          <Group>
+            {ideas.topics.map((t) => (
+              <TopicRow key={t.tag} topic={t} />
+            ))}
+          </Group>
+          {(ideas.people.length > 0 || !ideas.ready) && (
+            <>
+              <Heading>People</Heading>
+              <Group>{ideas.people.length ? ideas.people.map((s) => <PersonRow key={s.pubkey} pubkey={s.pubkey} friends={s.friends} />) : <Bones rows={4} />}</Group>
+            </>
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}

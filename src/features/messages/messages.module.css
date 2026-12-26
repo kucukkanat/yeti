@@ -1,0 +1,292 @@
+.new {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.rows {
+  position: relative;
+}
+.pair {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.pair > * {
+  position: absolute !important;
+  inset: 0 auto auto 0;
+}
+.pair > :last-child {
+  inset: auto 0 0 auto;
+}
+.noDot {
+  width: 9px;
+}
+.problem {
+  color: var(--danger);
+}
+.sendingWord {
+  font-style: normal;
+}
+.requests {
+  margin-bottom: 14px;
+}
+:global([data-mode='perched']) .requests {
+  margin-bottom: 0;
+}
+.requestIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--on-soft);
+}
+.notice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0 14px 14px;
+  padding: 18px;
+  border-radius: 26px;
+  background: var(--panel);
+}
+.ghost {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--row-h);
+  padding: 12px 18px;
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+:global([data-mode='perched']) .ghost {
+  padding: 10px 0;
+}
+.ghost i {
+  width: 46px;
+  height: 46px;
+  border-radius: 50% 50% 8px 8px;
+  background: var(--soft);
+}
+.ghost span {
+  flex: 1;
+}
+.ghost b {
+  display: block;
+  height: 13px;
+  margin: 8px 0;
+  border-radius: 7px;
+  background: var(--soft);
+}
+@keyframes breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+.searchField {
+  padding: 6px 14px 14px;
+}
+
+/* Conversation */
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 44px;
+}
+.who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Reversed, so the end stays in view when the keyboard opens or a picture loads, without any scripting. */
+.scroller {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
+  touch-action: pan-y;
+  outline-offset: -2px;
+}
+.lines {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  /* Short conversations start at the top. */
+  margin-bottom: auto;
+}
+.scroller > :last-child:not(.lines) {
+  margin: auto;
+}
+.start,
+.moment {
+  align-self: center;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.start {
+  max-width: 280px;
+  padding: 8px 0 4px;
+}
+.moment {
+  padding: 14px 0 2px;
+}
+.line {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: 8px;
+}
+.line[data-joined] {
+  margin-top: 4px;
+}
+.line[data-mine] {
+  align-items: flex-end;
+}
+.author {
+  margin: 4px 18px 3px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.bubble {
+  max-width: 80%;
+  padding: 13px 18px;
+  border-radius: 26px;
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  background: var(--theirs);
+  color: var(--on-theirs);
+  transform-origin: 0 100%;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+@media (hover: none) {
+  .bubble {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+:global([data-mode='perched']) .bubble {
+  max-width: 78%;
+  padding: 10px 16px;
+  border-radius: 22px;
+  font-size: 18px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.line[data-mine] .bubble {
+  background: var(--mine);
+  color: var(--on-mine);
+  transform-origin: 100% 100%;
+}
+.line .big,
+.line[data-mine] .big,
+:global([data-mode='perched']) .line .big {
+  padding: 2px 6px;
+  background: none;
+  font-size: 48px;
+  line-height: 1.1;
+}
+.media {
+  display: block;
+  width: 240px;
+  max-width: 100%;
+  margin: 4px 0;
+}
+.shared {
+  display: block;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+span.shared {
+  text-decoration: none;
+  font-style: italic;
+}
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 8px 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.receipt[data-sending] {
+  animation: breathe 0.7s ease-in-out infinite alternate;
+}
+/* Two opposite slides uncover the tick from left to right, as if drawn. */
+.tick,
+.tick > span {
+  display: block;
+  overflow: hidden;
+  animation: uncover 0.32s cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+.tick > span {
+  --from: 100%;
+}
+.tick {
+  --from: -100%;
+}
+@keyframes uncover {
+  from {
+    transform: translateX(var(--from));
+  }
+}
+.retry {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--danger);
+}
+.pill {
+  position: absolute;
+  bottom: 12px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.pill > * {
+  pointer-events: auto;
+}
+.decide {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px max(18px, var(--safe-bottom));
+  text-align: center;
+  font-size: var(--meta-size);
+  color: var(--muted);
+}
+:global([data-mode='perched']) .decide {
+  border-top: 0.5px solid var(--line);
+}
+.decide > div {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}

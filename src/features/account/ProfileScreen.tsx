@@ -1,0 +1,133 @@
+import { useEffect, useRef } from 'react';
+import { shareUrl } from '@/lib/base';
+import { links, nav, useRoute } from '@/app';
+import { client, nprofile, npub, parseEntity, useContacts, useIsFollowing, useIsMuted, useMe, useProfile, useTimeline, type NostrEvent } from '@/nostr';
+import { ActionSheet, authorColor, Button, EmptyState, Icon, IconButton, Link, NoteRow, Screen, Spinner, toast, toastError } from '@/ui';
+import { burst, haptic, hop, move } from '@/ui/motion';
+import css from './account.module.css';
+import { copy } from './parts.tsx';
+import { ProfileHead } from './ProfileHead.tsx';
+
+/** A person: yourself or anyone else. */
+export default function ProfileScreen() {
+  const e = parseEntity(useRoute<{ id: string }>().params.id);
+  if (e?.type !== 'profile')
+    return (
+      <Screen title="Profile">
+        <EmptyState pose="shrug" title="This link is broken" />
+      </Screen>
+    );
+  return <Person pubkey={e.pubkey} hints={e.relays} />;
+}
+
+function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
+  const profile = useProfile(pubkey);
+  const me = useMe();
+  const muted = useIsMuted(pubkey);
+  const theirs = useContacts(pubkey);
+  const avatar = useRef<HTMLDivElement>(null);
+  const { timeline, state } = useTimeline(`profile:${pubkey}`, { filter: { kinds: [1, 6], authors: [pubkey] }, hints });
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!end.current || !timeline) return;
+    const o = new IntersectionObserver(([x]) => x?.isIntersecting && timeline.loadMore(), { rootMargin: '900px' });
+    o.observe(end.current);
+    return () => o.disconnect();
+    // Looking again after each page covers pages that are shorter than the screen.
+  }, [timeline, state.items.length]);
+
+  const setMuted = (on: boolean) => {
+    haptic();
+    client.actions.setMuted(pubkey, on).catch(toastError);
+    toast(on ? `You will not see ${profile.name} any more` : `${profile.name} is back`, on ? { action: { label: 'Undo', run: () => setMuted(false) } } : {});
+  };
+  const share = async () => {
+    const url = shareUrl(links.profile(pubkey));
+    if (typeof navigator.share !== 'function') return void copy(url, 'Link copied');
+    await navigator.share({ title: profile.name, url }).catch(() => undefined);
+  };
+  const more = () =>
+    nav.present(
+      <ActionSheet
+        title={profile.name}
+        actions={[
+          { label: 'Share profile', icon: 'share', run: () => void share() },
+          { label: 'Copy address', detail: npub(pubkey).slice(0, 20) + '…', icon: 'copy', run: () => void copy(`nostr:${nprofile(pubkey, client.router.writeRelays(pubkey) ?? [])}`) },
+          ...(pubkey === me ? [] : [{ label: muted ? 'Unmute' : 'Mute', detail: muted ? 'Show their notes again' : 'Hide their notes and replies. They are not told.', icon: 'mute' as const, danger: !muted, run: () => setMuted(!muted) }]),
+        ]}
+      />,
+      'Profile options',
+    );
+
+  return (
+    <Screen title={profile.name} titleNode="" action={<IconButton icon="more" label="More" onClick={more} />}>
+      <div style={{ height: 12 }} />
+      <ProfileHead
+        profile={profile}
+        avatarRef={avatar}
+        action={
+          pubkey === me ? (
+            <Button look="soft" onClick={() => nav.push(links.editProfile)}>
+              Edit profile
+            </Button>
+          ) : (
+            !muted && <FollowButton pubkey={pubkey} name={profile.name} onFollow={() => avatar.current && void hop(avatar.current, 1.1)} />
+          )
+        }
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16, minHeight: 32 }}>
+          {theirs.length > 0 && <span className={css['quiet']}>Following {theirs.length}</span>}
+          {pubkey !== me && me && theirs.includes(me) && <span className={css['quiet']}>Follows you</span>}
+          {pubkey !== me && !muted && (
+            <Link to={links.chat(pubkey)} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 44, marginLeft: 'auto', fontWeight: 800 }}>
+              <Icon name="chat" size={21} />
+              Message
+            </Link>
+          )}
+        </div>
+      </ProfileHead>
+      {muted ? (
+        <EmptyState pose="sleep" title="You muted this person" action={<Button look="soft" onClick={() => setMuted(false)}>Unmute</Button>}>
+          Their notes stay hidden. They are not told.
+        </EmptyState>
+      ) : (
+        <>
+          {state.items.map((i) => i.event && <Note key={i.id} note={i.event} by={i.repost ? pubkey : undefined} />)}
+          {!state.items.length && state.status === 'loading' && <Spinner />}
+          {!state.items.length && state.status !== 'loading' && (
+            <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'No notes yet'}>
+              {state.offline ? 'Their notes appear when you are back.' : 'When they post something, it shows up here.'}
+            </EmptyState>
+          )}
+          {state.loadingMore && <Spinner label="Loading older notes" />}
+          <div ref={end} />
+        </>
+      )}
+    </Screen>
+  );
+}
+const Note = ({ note, by }: { note: NostrEvent; by: string | undefined }) => <NoteRow note={note} {...(by ? { repostedBy: by } : {})} />;
+
+/** Turns into a tick when it worked out. */
+function FollowButton({ pubkey, name, onFollow }: { pubkey: string; name: string; onFollow(): void }) {
+  const on = useIsFollowing(pubkey);
+  const label = useRef<HTMLSpanElement>(null);
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    haptic(on ? 'tick' : 'success');
+    if (label.current) void move(label.current).set({ scale: 0.55 }).to({ scale: 1 }, { spring: 'bouncy' });
+    if (!on) {
+      burst(r.left + r.width / 2, r.top + r.height / 2, [authorColor(pubkey).body, authorColor(pubkey).light], 12);
+      onFollow();
+    }
+    client.actions[on ? 'unfollow' : 'follow']([pubkey]).catch(toastError);
+  };
+  return (
+    <Button look={on ? 'soft' : 'primary'} aria-pressed={on} aria-label={on ? `Following ${name}` : `Follow ${name}`} onClick={toggle}>
+      <span ref={label} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+        {on && <Icon name="check" size={18} stroke={2.6} />}
+        {on ? 'Following' : 'Follow'}
+      </span>
+    </Button>
+  );
+}

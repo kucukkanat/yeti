@@ -1,0 +1,23 @@
+import { defineFeature, lazyScreen } from '@/app/feature';
+import { paths } from './paths.ts';
+import './platform.ts';
+
+export default defineFeature({
+  id: 'account',
+  tabs: { me: lazyScreen(() => import('./YouScreen')) },
+  routes: [
+    { path: '/welcome', screen: lazyScreen(() => import('./WelcomeScreen')), label: 'Welcome' },
+    { path: '/sign-in', screen: lazyScreen(() => import('./SignInScreen')), label: 'Sign in' },
+    { path: paths.signerApp, screen: lazyScreen(() => import('./SignerAppScreen')), label: 'Signer app' },
+    { path: paths.start, screen: lazyScreen(() => import('./StartScreen')), label: 'People to follow' },
+    { path: paths.startName, screen: lazyScreen(() => import('./StartNameScreen')), label: 'Your name' },
+    { path: '/p/:id', screen: lazyScreen(() => import('./ProfileScreen')), tab: 'find', label: 'Profile' },
+    { path: '/you/edit', screen: lazyScreen(() => import('./EditProfileScreen')), presentation: 'sheet', tab: 'me', label: 'Edit profile' },
+    { path: '/you/backup', screen: lazyScreen(() => import('./BackupScreen')), tab: 'me', label: 'Backup' },
+    { path: '/settings', screen: lazyScreen(() => import('./SettingsScreen')), tab: 'me', label: 'Settings' },
+    { path: '/settings/connections', screen: lazyScreen(() => import('./ConnectionsScreen')), tab: 'me', label: 'Connections' },
+    { path: paths.advanced, screen: lazyScreen(() => import('./AdvancedScreen')), tab: 'me', label: 'Advanced' },
+    { path: paths.install, screen: lazyScreen(() => import('./InstallScreen')), presentation: 'sheet', size: 'auto', tab: 'me', label: 'Add to Home Screen' },
+  ],
+  services: [{ load: () => import('./service') }],
+});

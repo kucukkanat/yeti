@@ -1,6 +1,11 @@
 node_modules/
 dist/
+dist-mock/
 .venv/
 __pycache__/
 *.log
+*.local
+*.tsbuildinfo
+tests/e2e/shots/
+mascot/out/
 .DS_Store

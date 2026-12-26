@@ -1,0 +1,46 @@
+.stack {
+  position: relative;
+  height: 100%;
+  overflow: clip;
+  background: var(--page);
+}
+.base,
+.push,
+.sheet {
+  position: absolute;
+  inset: 0;
+}
+/* Keeps the tab bar's z-index inside the tabs, so sheets cover it. */
+.base {
+  isolation: isolate;
+}
+.push {
+  background: var(--bg-push);
+  touch-action: pan-y;
+  contain: layout paint style;
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.42);
+  opacity: 0;
+}
+.panel {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: calc(100% - 52px - var(--safe-top));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-sheet);
+  color: var(--fg);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  padding-bottom: var(--kb);
+}
+/* Rubber band: the sheet can be pulled up slightly without showing a gap below. */
+.full {
+  height: calc(100% - 52px - var(--safe-top));
+}
+.exiting {
+  pointer-events: none;
+}

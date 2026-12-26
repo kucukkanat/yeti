@@ -1,0 +1,120 @@
+.list {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  /* The list does its own anchoring, the same way in every browser. */
+  overflow-anchor: none;
+  touch-action: pan-y;
+}
+.header {
+  position: relative;
+  background: var(--header);
+  color: var(--on-header);
+  padding: max(44px, calc(var(--safe-top) + 24px)) 20px 0;
+}
+/* Pulling down shows more of the header, not a gap. */
+.header::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  height: 260px;
+  background: var(--header);
+}
+.found {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 34px);
+  text-align: center;
+  font-weight: 800;
+}
+.title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.title[data-away] {
+  visibility: hidden;
+}
+.title h1 {
+  flex: 1;
+  font-size: 38px;
+  font-weight: 900;
+  letter-spacing: -1px;
+  line-height: 1.05;
+}
+/* Clipped at the bottom only, so people can hop above the row and duck below the edge. */
+.flock {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  margin-top: 20px;
+  clip-path: inset(-80px -20px 0);
+}
+.bird {
+  flex: none;
+  display: block;
+}
+.bird:active:not(:disabled) {
+  opacity: 1;
+}
+.rows {
+  position: relative;
+  background: var(--bg);
+}
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  contain: layout style;
+}
+.row * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.waiting {
+  height: 130px;
+  border-bottom: 1px solid var(--line);
+}
+.end {
+  padding: 24px 0 calc(var(--nav-space) + 24px);
+}
+.bar {
+  position: absolute;
+  z-index: 2;
+  inset: 0 0 auto;
+  height: calc(52px + var(--safe-top));
+  padding: var(--safe-top) 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  color: var(--on-header);
+  background: color-mix(in srgb, var(--header) 94%, transparent);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-12px);
+  transition:
+    opacity 0.2s,
+    visibility 0.2s,
+    transform 0.3s var(--ease-screen);
+}
+.bar[data-on] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+.barTools {
+  position: absolute;
+  right: 12px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}

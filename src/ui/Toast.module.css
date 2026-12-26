@@ -1,0 +1,45 @@
+.host {
+  position: absolute;
+  z-index: 10;
+  left: 16px;
+  right: 16px;
+  bottom: calc(max(120px, var(--kb) + 84px));
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 220px;
+  max-width: 100%;
+  padding: 14px 20px;
+  border-radius: 26px;
+  justify-content: center;
+  text-align: center;
+  background: var(--toast);
+  color: var(--on-toast);
+  font-weight: var(--weight-strong);
+  line-height: 1.25;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+}
+:global([data-mode='perched']) .toast {
+  padding: 12px 18px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.toast[data-gone] {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.action {
+  pointer-events: auto;
+  min-height: 44px;
+  margin: -12px -8px -12px 0;
+  padding: 0 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

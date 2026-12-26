@@ -1,0 +1,333 @@
+.foot {
+  flex: none;
+  display: grid;
+  gap: 10px;
+  padding: 12px 22px max(20px, calc(var(--safe-bottom) + 8px));
+}
+:global([data-keyboard]) .foot {
+  padding-bottom: 10px;
+}
+.stack {
+  display: grid;
+  gap: 18px;
+  padding: 10px 22px 26px;
+}
+.stack > * {
+  min-width: 0;
+}
+.lead {
+  font-size: 20px;
+  line-height: 1.3;
+}
+.big {
+  font-size: 38px;
+  font-weight: var(--weight-title);
+  letter-spacing: -1px;
+  line-height: 1.02;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.quiet {
+  color: var(--muted);
+  font-size: var(--meta-size);
+}
+.center {
+  justify-items: center;
+  text-align: center;
+}
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 28px;
+  background: var(--panel);
+  color: var(--fg);
+}
+.code {
+  padding: 16px 18px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--on-soft);
+  font: 500 14px/1.5 ui-monospace, Menlo, monospace;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.plainLink {
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  text-align: center;
+}
+.beside {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.beside > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.beside > button {
+  min-height: var(--field-h);
+}
+
+/* Welcome */
+.welcome {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: calc(var(--safe-top) + 24px) 24px max(22px, calc(var(--safe-bottom) + 8px));
+}
+.stage {
+  flex: 1;
+  min-height: 180px;
+  display: grid;
+  place-items: center;
+}
+
+/* Packs */
+.pack {
+  display: grid;
+  gap: 4px;
+  margin: 0 14px 12px;
+  padding: 18px 20px 20px;
+  border-radius: 30px;
+  background: var(--panel);
+}
+.packTop {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.flock {
+  display: flex;
+  min-width: 0;
+}
+.flock > * + * {
+  margin-left: -8px;
+}
+.packTitle {
+  font-size: 22px;
+  font-weight: var(--weight-title);
+  letter-spacing: -0.4px;
+  line-height: 1.15;
+}
+.blankPack {
+  height: 172px;
+  opacity: 0.6;
+}
+
+/* A profile picture with a way to change it */
+.photo {
+  position: relative;
+  justify-self: start;
+}
+.badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 4px var(--ring, var(--bg-push));
+}
+.preview {
+  display: block;
+  object-fit: cover;
+  border-radius: 50% 50% 0 0 / 50% 50% 0 0;
+  background: var(--soft);
+}
+.busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgb(16 22 47 / 0.45);
+  border-radius: 50% 50% 0 0 / 50% 50% 0 0;
+}
+
+/* You */
+.head {
+  display: grid;
+  gap: 8px;
+  padding: 0 var(--gutter) 22px;
+}
+.headRow {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.about {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.warn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 14px 14px;
+  padding: 16px 18px;
+  border-radius: 28px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.warn b {
+  display: block;
+  font-weight: var(--weight-strong);
+}
+.warn span {
+  flex: 1;
+  font-size: var(--meta-size);
+}
+
+/* Two looks to choose from, drawn small */
+.modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 0 14px;
+}
+.mode {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: 4px;
+  padding: 16px 10px 14px;
+  border-radius: 28px;
+  text-align: center;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 0 var(--link);
+}
+.mode[aria-checked='true'] {
+  box-shadow: inset 0 0 0 3px var(--link);
+}
+.mode svg {
+  width: 72px;
+  height: 112px;
+  margin-bottom: 6px;
+}
+.mode b {
+  font-weight: var(--weight-strong);
+}
+
+/* One choice out of a few, with a knob that slides */
+.segments {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  margin: 0 14px;
+  padding: 4px;
+  border-radius: 28px;
+  background: var(--soft);
+  color: var(--on-soft);
+}
+.segments button {
+  position: relative;
+  min-height: 46px;
+  text-align: center;
+  font-weight: 700;
+  font-size: var(--meta-size);
+}
+.segments button[aria-checked='true'] {
+  color: var(--on-accent);
+}
+.knob {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 24px;
+  background: var(--accent);
+}
+
+/* Press and hold */
+.hold {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  width: 100%;
+  min-height: 54px;
+  border-radius: 27px;
+  text-align: center;
+  font-size: 18px;
+  font-weight: var(--button-weight);
+  background: var(--soft);
+  color: var(--danger);
+  touch-action: manipulation;
+}
+.fill {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: color-mix(in srgb, var(--danger) 26%, transparent);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+.light {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+.light::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2.5px solid var(--muted);
+}
+.light[data-state='open']::before {
+  border-color: var(--link);
+  background: var(--link);
+}
+.light[data-state='waiting']::before {
+  border-color: var(--danger);
+  background: linear-gradient(45deg, transparent 40%, var(--danger) 40% 60%, transparent 60%);
+}
+
+.qr {
+  width: min(100%, 300px);
+  padding: 14px;
+  border-radius: 24px;
+  background: #fff;
+}
+.steps {
+  display: grid;
+  gap: 16px;
+}
+.steps li {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font-weight: 600;
+}
+.steps li > :first-child {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--soft);
+  color: var(--on-soft);
+}

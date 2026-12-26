@@ -1,0 +1,174 @@
+.deck {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+  scroll-snap-type: y mandatory;
+  /* The strip at the bottom where the next person peeks out. */
+  scroll-padding-bottom: var(--nav-space);
+  touch-action: pan-y;
+}
+.deck[data-pulled] {
+  scroll-snap-type: none;
+}
+.track {
+  position: relative;
+  /* The last card can still reach the top. */
+  margin-bottom: var(--nav-space);
+}
+.slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.lift {
+  height: 100%;
+}
+.card {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: max(22px, calc(var(--safe-top) + 10px)) 24px 20px;
+  background: var(--tint);
+  color: var(--fg);
+  cursor: pointer;
+  transform-origin: 50% 85%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.card * {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.card[data-loose] {
+  border-radius: 40px;
+}
+.blank {
+  background: var(--card);
+}
+/* The colour of the next card reaches over the edge before the card does. */
+.glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% - 1px);
+  height: 90px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--tint), transparent);
+}
+.who {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex: none;
+  max-width: calc(100% - 56px);
+  align-self: flex-start;
+  margin-bottom: 22px;
+}
+.names {
+  min-width: 0;
+}
+.name {
+  display: block;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.when {
+  display: block;
+  font-size: 16px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  /* Room for descenders and for underlined links at the edges. */
+  overflow: clip;
+  overflow-clip-margin: 10px;
+}
+.big {
+  margin-top: auto;
+  flex: none;
+  font-size: var(--size, 39px);
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -0.033em;
+  text-wrap: balance;
+}
+.big[data-size='read'] {
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  text-wrap: pretty;
+}
+.big[data-cut] {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to top, transparent, #000 72px);
+  mask-image: linear-gradient(to top, transparent, #000 72px);
+}
+.rest {
+  align-self: flex-start;
+  flex: none;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
+.extras {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.extras:empty {
+  display: none;
+}
+.photo {
+  flex: 0 1 270px;
+  min-height: 160px;
+  margin-top: 20px;
+}
+.photo > * {
+  height: 100%;
+}
+.tools {
+  margin-top: 14px;
+  flex: none;
+}
+.end {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  color: var(--fg);
+  background: var(--bg);
+  padding-bottom: var(--nav-space);
+}
+/* Behind the first card, seen when it is pulled down. */
+.band {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: 190px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 14px;
+  color: #f1f4ff;
+  overflow: hidden;
+}
+.found {
+  align-self: flex-end;
+  padding-bottom: 30px;
+  font-weight: 800;
+}

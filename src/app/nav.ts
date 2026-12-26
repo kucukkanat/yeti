@@ -1,0 +1,178 @@
+import type { ReactNode } from 'react';
+import { fromHref, href } from '../lib/base.ts';
+import { createStore } from '../lib/store.ts';
+
+export type TabId = 'home' | 'find' | 'chats' | 'bell' | 'me';
+export interface Entry {
+  key: string;
+  path: string;
+  /** Shown with present(): exists only in memory and has no address. */
+  local?: boolean;
+}
+export interface NavState {
+  tab: TabId;
+  /** Screens above the tabs, bottom first. */
+  stack: Entry[];
+}
+interface Saved extends NavState {
+  v: 1;
+  /** Position in history, so we know whether going back stays inside the app. */
+  i: number;
+}
+export interface NavConfig {
+  tabPaths: Record<TabId, string>;
+  /** Which tab sits underneath a deep link to this path. */
+  tabFor(path: string): TabId;
+  /** False for unknown addresses. */
+  exists(path: string): boolean;
+}
+
+/**
+ * Navigation state, mirrored into browser history. Every history entry stores the whole stack, so
+ * reload, back, forward and deep links all restore the same screens.
+ */
+export class Nav {
+  readonly state = createStore<NavState>({ tab: 'home', stack: [] });
+  /** True while applying a change the browser animated by itself, such as the iOS edge swipe. */
+  instant = false;
+  private index = 0;
+  private n = 0;
+  private sheets = new Map<string, { node: ReactNode; label: string }>();
+  private reselect = new Map<TabId, Set<() => void>>();
+  private after: (() => void)[] = [];
+  /** Going back is asynchronous. Anything opened meanwhile has to wait, or it would be what gets closed. */
+  private leaving = false;
+
+  private cfg: NavConfig = { tabPaths: { home: '/', find: '', chats: '', bell: '', me: '' }, tabFor: () => 'home', exists: () => false };
+
+  /** Reads the address bar. Call once before the first render. */
+  start(cfg: NavConfig) {
+    this.cfg = cfg;
+    const saved = history.state as Saved | null;
+    if (saved?.v === 1) {
+      this.index = saved.i;
+      // In-memory sheets cannot survive a reload.
+      const stack = saved.stack.filter((e) => !e.local);
+      this.state.set({ tab: saved.tab, stack });
+      if (stack.length !== saved.stack.length) this.write('replace');
+    } else {
+      const path = fromHref(location.pathname) + location.search;
+      const tab = this.tabAt(path);
+      if (tab) {
+        this.state.set({ tab, stack: [] });
+        this.write('replace');
+      } else {
+        // Put the tab underneath first so that back leads into the app, not out of it.
+        this.state.set({ tab: this.cfg.tabFor(path), stack: [] });
+        this.write('replace');
+        if (this.cfg.exists(path)) this.push(path);
+      }
+    }
+    addEventListener('popstate', this.popped);
+    return () => removeEventListener('popstate', this.popped);
+  }
+
+  private tabAt(path: string): TabId | undefined {
+    const p = path.split('?')[0]!.replace(/(.)\/$/, '$1');
+    return (Object.keys(this.cfg.tabPaths) as TabId[]).find((t) => this.cfg.tabPaths[t] === p);
+  }
+  private key = () => `${Date.now().toString(36)}${(++this.n).toString(36)}`;
+
+  private popped = (e: PopStateEvent) => {
+    const s = e.state as Saved | null;
+    this.leaving = false;
+    if (s?.v !== 1) return;
+    this.index = s.i;
+    const alive = s.stack.filter((x) => !x.local || this.sheets.has(x.key));
+    this.instant = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition ?? false;
+    const keys = new Set(alive.map((x) => x.key));
+    this.state.set({ tab: s.tab, stack: alive });
+    for (const k of this.sheets.keys()) if (!keys.has(k)) setTimeout(() => this.sheets.delete(k), 1000);
+    this.after.splice(0).forEach((f) => f());
+  };
+
+  private write(how: 'push' | 'replace') {
+    if (how === 'push') this.index++;
+    const { tab, stack } = this.state.get();
+    const url = href(stack.findLast((e) => !e.local)?.path ?? this.cfg.tabPaths[tab]);
+    const s: Saved = { v: 1, i: this.index, tab, stack };
+    if (how === 'push') history.pushState(s, '', url);
+    else history.replaceState(s, '', url);
+  }
+
+  /** Opens an in-app path on top. Tab paths switch tab instead. */
+  push = (path: string): void => {
+    if (this.leaving) return void this.after.push(() => this.push(path));
+    const tab = this.tabAt(path);
+    if (tab) return this.switchTab(tab);
+    if (!this.cfg.exists(path)) return;
+    const { stack } = this.state.get();
+    // A double tap must not open the same screen twice.
+    if (stack.at(-1)?.path === path && !stack.at(-1)?.local) return;
+    this.instant = false;
+    this.state.set((s) => ({ ...s, stack: [...s.stack, { key: this.key(), path }] }));
+    this.write('push');
+  };
+  /** Swaps the top screen without animation, for example after signing in. */
+  replace = (path: string) => {
+    this.instant = true;
+    const tab = this.tabAt(path);
+    this.state.set((s) => (tab ? { tab, stack: [] } : { ...s, stack: [...s.stack.slice(0, -1), { key: this.key(), path }] }));
+    this.write('replace');
+  };
+  /** Shows any element as a sheet that fits its content. Back, swipe down and a tap outside close it. */
+  present = (node: ReactNode, label: string): void => {
+    if (this.leaving) return void this.after.push(() => this.present(node, label));
+    const key = this.key();
+    this.sheets.set(key, { node, label });
+    this.instant = false;
+    this.state.set((s) => ({ ...s, stack: [...s.stack, { key, path: '', local: true }] }));
+    this.write('push');
+  };
+  sheet = (key: string) => this.sheets.get(key);
+
+  back = () => {
+    if (this.index > 0) {
+      this.leaving = true;
+      history.back();
+    } else if (this.state.get().stack.length) {
+      this.state.set((s) => ({ ...s, stack: s.stack.slice(0, -1) }));
+      this.write('replace');
+    }
+  };
+  /** Closes everything above the tabs, then runs `then`. */
+  popToRoot = (then?: () => void) => {
+    const n = this.state.get().stack.length;
+    if (!n) return then?.();
+    if (then) this.after.push(then);
+    if (this.index >= n) history.go(-n);
+    else {
+      this.state.set((s) => ({ ...s, stack: [] }));
+      this.write('replace');
+      this.after.splice(0).forEach((f) => f());
+    }
+  };
+
+  /**
+   * Android back from any other tab returns to Home once, then leaves the app: only the step away
+   * from Home adds a history entry.
+   */
+  switchTab = (tab: TabId): void => {
+    const s = this.state.get();
+    if (s.stack.length) return this.popToRoot(() => this.switchTab(tab));
+    if (s.tab === tab) {
+      this.reselect.get(tab)?.forEach((f) => f());
+      return;
+    }
+    this.instant = true;
+    if (tab === 'home' && this.index > 0) return history.back();
+    this.state.set({ tab, stack: [] });
+    this.write(s.tab === 'home' ? 'push' : 'replace');
+  };
+  onReselect(tab: TabId, cb: () => void): () => void {
+    let s = this.reselect.get(tab);
+    if (!s) this.reselect.set(tab, (s = new Set()));
+    s.add(cb);
+    return () => s.delete(cb);
+  }
+}

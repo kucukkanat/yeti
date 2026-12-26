@@ -1,0 +1,17 @@
+.text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.link {
+  color: var(--link);
+  font-weight: 700;
+}
+/* On an author's colour, links keep the text colour and are underlined instead. */
+.inherit .link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 0.07em;
+  text-underline-offset: 0.12em;
+}

@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023", "WebWorker"], "types": [], "tsBuildInfoFile": "./node_modules/.cache/sw.tsbuildinfo" },
+  "include": ["src/sw.ts", "src/config-static.ts"]
+}

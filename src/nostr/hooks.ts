@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useStore } from '../lib/store.ts';
+import type { NoteStats } from './client.ts';
+import { client } from './instance.ts';
+import { parseProfile, type Profile } from './profile.ts';
+import type { RelayStatuses } from './pool.ts';
+import type { Delivery } from './publish-queue.ts';
+import type { Account, SessionState } from './session.ts';
+import { Thread, type ThreadState } from './thread.ts';
+import type { Timeline, TimelineOptions, TimelineState } from './timeline.ts';
+import type { Filter, NostrEvent } from './types.ts';
+import { Kind } from './types.ts';
+
+export const useSession = (): SessionState => useStore(client.session.state);
+export function useAccount(): Account | null {
+  const s = useSession();
+  return s.accounts.find((a) => a.pubkey === s.active) ?? null;
+}
+/** Pubkey of the signed-in person, or null. */
+export const useMe = (): string | null => useSession().active;
+
+/** Latest replaceable event of a person, from memory. Does not fetch; see useProfile and client.fetch. */
+export function useReplaceable(kind: number, pubkey: string | null | undefined, d = ''): NostrEvent | undefined {
+  const subscribe = useCallback((cb: () => void) => (pubkey ? client.watchReplaceable(kind, pubkey, cb, d) : () => undefined), [kind, pubkey, d]);
+  const get = () => (pubkey ? client.store.replaceable(kind, pubkey, d) : undefined);
+  return useSyncExternalStore(subscribe, get, get);
+}
+/** Always returns something printable; fills in when the profile arrives. */
+export function useProfile(pubkey: string): Profile {
+  const event = useReplaceable(Kind.Profile, pubkey);
+  useEffect(() => client.needPerson(pubkey), [pubkey]);
+  return parseProfile(pubkey, event);
+}
+
+export function useEvent(id: string | undefined, hints?: string[], author?: string): NostrEvent | undefined {
+  const subscribe = useCallback((cb: () => void) => (id ? client.watchEvent(id, cb) : () => undefined), [id]);
+  const get = () => (id ? client.store.get(id) : undefined);
+  const hintKey = hints?.join(' ');
+  useEffect(() => {
+    if (id) client.needEvent(id, hintKey ? hintKey.split(' ') : [], author);
+  }, [id, hintKey, author]);
+  return useSyncExternalStore(subscribe, get, get);
+}
+
+export function useNoteStats(id: string): NoteStats {
+  const subscribe = useCallback((cb: () => void) => client.watchStats(id, cb), [id]);
+  const get = () => client.noteStats(id);
+  useEffect(() => client.needStats(id), [id]);
+  return useSyncExternalStore(subscribe, get, get);
+}
+
+/** False while the signed-in person's own lists are still loading: do not say "you follow nobody" yet. */
+export function useListsReady(): boolean {
+  const me = useMe();
+  return useStore(client.listsReadyFor) === me;
+}
+
+const NONE: string[] = [];
+/** People someone follows. Defaults to the signed-in person. */
+export function useContacts(pubkey?: string | null): string[] {
+  const me = useMe();
+  const who = pubkey === undefined ? me : pubkey;
+  const event = useReplaceable(Kind.Contacts, who);
+  useEffect(() => {
+    if (who && who !== me && !client.store.replaceable(Kind.Contacts, who))
+      void client.loadCached({ kinds: [Kind.Contacts], authors: [who] }).then(() => client.fetch([{ kinds: [Kind.Contacts], authors: [who] }], { relays: [...client.router.indexers, ...client.router.defaults] }));
+  }, [who, me]);
+  return who && event ? client.actions.contactsOf(who) : NONE;
+}
+export function useIsFollowing(pubkey: string): boolean {
+  const me = useMe();
+  const event = useReplaceable(Kind.Contacts, me);
+  const overlay = useStore(client.actions.overlay);
+  void event;
+  return overlay[`follow:${pubkey}`] ?? client.actions.isFollowing(pubkey);
+}
+export function useIsMuted(pubkey: string): boolean {
+  useStore(client.actions.muteVersion);
+  return client.actions.isMuted(pubkey);
+}
+
+/**
+ * Live chronological list. `key` names it: the same key returns the same list after navigating away
+ * and back within a minute. Pass null options to wait.
+ */
+export function useTimeline(key: string, options: TimelineOptions | null): { timeline: Timeline | null; state: TimelineState } {
+  const optionKey = options && JSON.stringify([options.filter, options.replies, options.hints]);
+  // Options are compared by content, so callers do not have to memoise them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const timeline = useMemo(() => (options ? client.timeline(key, options) : null), [key, optionKey, options?.accept]);
+  useEffect(() => timeline?.retain(), [timeline]);
+  const subscribe = useCallback((cb: () => void) => timeline?.state.subscribe(cb) ?? (() => undefined), [timeline]);
+  const get = () => timeline?.state.get() ?? IDLE;
+  return { timeline, state: useSyncExternalStore(subscribe, get, get) };
+}
+const IDLE: TimelineState = { items: [], newCount: 0, newAuthors: [], status: 'loading', loadingMore: false, end: false, offline: false };
+
+export function useThread(id: string, hints?: string[], author?: string): ThreadState {
+  const hintKey = hints?.join(' ') ?? '';
+  const thread = useMemo(() => new Thread(client, id, hintKey ? hintKey.split(' ') : [], author), [id, hintKey, author]);
+  useEffect(() => thread.start(), [thread]);
+  return useStore(thread.state);
+}
+
+/** Raw live query for anything the other hooks do not cover. Newest first. */
+export function useEvents(filter: Filter | null): { events: NostrEvent[]; ready: boolean } {
+  const key = filter && JSON.stringify(filter);
+  const query = useMemo(() => {
+    const f = key ? (JSON.parse(key) as Filter) : null;
+    let snapshot: { events: NostrEvent[]; ready: boolean } = { events: f ? client.store.query(f) : [], ready: false };
+    return {
+      get: () => snapshot,
+      subscribe(cb: () => void) {
+        if (!f) return () => undefined;
+        const update = (ready: boolean) => {
+          snapshot = { events: client.store.query(f), ready };
+          cb();
+        };
+        const unwatch = client.store.watch([f], () => update(snapshot.ready));
+        void client.loadCached(f);
+        const close = client.live([f], { onready: () => update(true) });
+        return () => {
+          unwatch();
+          close();
+        };
+      },
+    };
+  }, [key]);
+  return useSyncExternalStore(query.subscribe, query.get, query.get);
+}
+
+export const useRelayStatuses = (): RelayStatuses => useStore(client.pool.statuses);
+/** Undefined for events that were not sent from this device in this session. */
+export const useDelivery = (id: string): Delivery | undefined => useStore(client.queue.deliveries)[id];

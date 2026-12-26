@@ -1,0 +1,55 @@
+.fan {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  touch-action: none;
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(8 10 24 / 0.38);
+  animation: in 0.18s;
+}
+@keyframes in {
+  from {
+    opacity: 0;
+  }
+}
+.item {
+  position: absolute;
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--compose);
+  color: var(--on-compose);
+  box-shadow: 0 8px 26px rgb(8 10 24 / 0.3);
+}
+.item:focus-visible {
+  outline: 0;
+}
+.fan[data-keys] .item:focus-visible {
+  outline: 3px solid #fff;
+}
+.item[data-hot] {
+  background: var(--link);
+  color: var(--bg);
+}
+.item[data-on] {
+  color: var(--like);
+}
+:global([data-mode='perched']) .item[data-on] {
+  background: var(--bg);
+}
+.label {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  translate: -50% 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 1px 5px rgb(8 10 24 / 0.8);
+  white-space: nowrap;
+}
