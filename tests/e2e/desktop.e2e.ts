@@ -171,16 +171,16 @@ test('perched: the small bar has room for the title and the news', async ({ open
   await shot(page, 'perched-bar-320');
 });
 
-test('perched: tapping someone lands on their note, however tall the rows on the way', async ({ open, a }) => {
+test('perched: going to a note lands on it, however tall the rows on the way', async ({ open, a }) => {
   a.add(say('sam', Array.from({ length: 9 }, (_, i) => `Line ${i} of something long that wraps around on a phone`).join('\n')));
   a.add(say('sam', 'short', 1));
   a.add(say('sam', 'short too', 2));
   for (let i = 0; i < 3; i++) {
     const page = await open({ as: 'sam', mode: 'perched' });
     await page.getByText('Line 0').waitFor();
-    await page.getByRole('button', { name: /Latest note from Ines/ }).click();
+    for (let i = 0; i < 8; i++) await page.keyboard.press('j');
     await page.waitForTimeout(2000);
-    const tops: number[] = await page.locator('main [data-row]').evaluateAll((all: HTMLElement[]) => all.filter((e) => e.querySelector('a[aria-label^="Ines"]')).map((e) => e.getBoundingClientRect().top));
-    check(tops.some((t) => Math.abs(t - 60) < 3), `right below the bar (${tops.map(Math.round).join()})`);
+    const at: number = await page.locator('main [data-chosen]').evaluate((e: HTMLElement) => e.getBoundingClientRect().top);
+    check(Math.abs(at - 60) < 3, `right below the bar (${at})`);
   }
 });

@@ -25,9 +25,6 @@ const PICTURE: Record<FeedMode, React.ReactNode> = {
     <svg viewBox="0 0 72 112" aria-hidden="true">
       <rect width="72" height="112" rx="16" fill="#FFF" />
       <path d="M0 16A16 16 0 0 1 16 0h40a16 16 0 0 1 16 16v20H0z" fill="#FF7A50" />
-      {['#2F7D5B', '#3B57D9', '#D6336C'].map((c, i) => (
-        <path key={c} d={arch} transform={`translate(${10 + i * 19} 21)`} fill={c} />
-      ))}
       <path d="M12 52h30M12 72h34M12 92h26" stroke="#25100A" strokeWidth="5" strokeLinecap="round" />
       <path d="M12 60h46M12 80h42M12 100h36" stroke="#CDBFBA" strokeWidth="4" strokeLinecap="round" />
     </svg>

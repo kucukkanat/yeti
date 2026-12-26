@@ -8,8 +8,6 @@ export interface Place {
 /** What a view offers to the screen around it. */
 export interface FeedView {
   toTop(): void;
-  /** Bring a note into view with a bit of travel. */
-  flyTo(id: string): void;
   /** One note on or back, from the keyboard. */
   step(by: 1 | -1): void;
   /** A screenful on or back. */

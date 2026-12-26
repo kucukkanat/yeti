@@ -257,7 +257,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     // Runs again as pages arrive.
   }, [nearEnd, height, items.length, state.loadingMore, onMore]);
 
-  useImperativeHandle(ref, () => ({ toTop: () => go(0), flyTo: (id) => ids.current.includes(id) && go(ids.current.indexOf(id)), step, page: step, selected: () => place.id }), [go, step, place]);
+  useImperativeHandle(ref, () => ({ toTop: () => go(0), step, page: step, selected: () => place.id }), [go, step, place]);
   useCardGestures(scroller, gestures);
   const pulled = useRef<number | undefined>(undefined);
   useStretchPull(scroller, content, refresh, {

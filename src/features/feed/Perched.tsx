@@ -1,6 +1,6 @@
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
-import { useEvent, useProfile, type TimelineItem, type TimelineState } from '@/nostr';
-import { Avatar, calm, EmptyState, hop, Mascot, move, NoteRow, Pressable, Spinner, wobble } from '@/ui';
+import { useEvent, type TimelineItem, type TimelineState } from '@/nostr';
+import { calm, EmptyState, hop, Mascot, move, NoteRow, Spinner, wobble } from '@/ui';
 import { keepPlace, type RowLayout } from './layout';
 import css from './perched.module.css';
 import { takeLanding, type FeedView, type Place } from './place';
@@ -27,14 +27,13 @@ const AIR = 150;
 /** How far his feet reach below the top of the title's box, down to its letters. */
 const STAND = 9;
 
-/** The list with people sitting on the edge of its header. Rows are virtual; only what is near the screen exists. */
+/** The list. Rows are virtual; only what is near the screen exists. */
 export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh, gestures, tools }: Props) {
   const { items } = state;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const header = useRef<HTMLElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const flock = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const yeti = useRef<HTMLDivElement>(null);
@@ -177,8 +176,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     const el = scroller.current!;
     let frame = 0;
     let idle: ReturnType<typeof setTimeout> | undefined;
-    let lastY = el.scrollTop;
-    let lastT = 0;
     let range = '';
     const rest = () => {
       if (v.touching) return;
@@ -190,14 +187,10 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         el.scrollTop += d;
         v.y = el.scrollTop;
       }
-      lean(flock.current, 0);
     };
-    const update = (t: number) => {
+    const update = () => {
       frame = 0;
       v.y = el.scrollTop;
-      const speed = lastT && t > lastT ? (v.y - lastY) / Math.max(8, t - lastT) : 0;
-      lastY = v.y;
-      lastT = t;
       // Near the start the offset has to be settled now, or the list would not meet the header.
       if (v.drift && v.y < headerHeight() + 40) {
         v.drift = 0;
@@ -205,9 +198,8 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
       }
       const i = mark();
       setTop(i);
-      const collapsed = v.y > headerHeight() - 112;
-      setBar(collapsed);
-      if (v.y < headerHeight()) lean(flock.current, speed, Math.min(1, v.y / Math.max(1, headerHeight() - 60)));
+      // The small bar takes over as the title reaches the top.
+      setBar(v.y > (title.current?.offsetTop ?? 0));
       const y = v.y - headerHeight() + v.drift;
       const next = layout.range(y - OVERSCAN / 2, y + v.height + OVERSCAN / 2).join();
       if (next !== range) {
@@ -262,7 +254,7 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
 
   const stopFlight = useRef<() => void>(undefined);
   const flyTo = useCallback(
-    (id: string, greeting = true) => {
+    (id: string) => {
       const el = scroller.current;
       const to = layout.top(id);
       if (!el || to === undefined) return;
@@ -270,11 +262,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
       const target = Math.max(0, headerHeight() + to - (first ? headerHeight() : 60));
       const far = target - el.scrollTop;
       const rowOf = () => list.current?.querySelector<HTMLElement>(`[data-row="${id}"]`);
-      const greet = () => {
-        const row = rowOf();
-        const avatar = row?.querySelector<HTMLElement>('[data-part="avatar"]');
-        if (avatar) void hop(avatar, 1.2);
-      };
       if (calm()) el.scrollTop = target;
       else {
         // Start long trips closer, so the flight is always short.
@@ -300,7 +287,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
           return;
         }
         stop();
-        if (greeting) greet();
       }, 60);
       // A finger or a wheel takes over.
       const stop = () => {
@@ -325,7 +311,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         if (!calm() && el.scrollTop > 3000) el.scrollTop = 3000;
         el.scrollTo({ top: 0, behavior: calm() ? 'instant' : 'smooth' });
       },
-      flyTo,
       step: (by) => {
         const now = cursorRef.current ?? place.id;
         const i = layout.indexOf(now ?? '');
@@ -334,7 +319,7 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         if (!id) return;
         cursorRef.current = id;
         setCursor(id);
-        flyTo(id, false);
+        flyTo(id);
       },
       page: (by) => {
         const el = scroller.current;
@@ -375,10 +360,9 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   useLayoutEffect(() => {
     if (found && words.current) void move(words.current).set({ x: -18, scale: 0.7, opacity: 0 }).to({ x: 0, scale: 1, opacity: 1 }, { spring: 'bouncy' });
   }, [found]);
-  /** The title gives under his feet, and the people below feel it. */
+  /** The title gives under his feet. */
   const land = () => {
     if (title.current) void move(title.current).kick({ scaleY: -3.2 });
-    birds(flock.current).forEach((b, i) => void move(b).to({ y: 0 }, { spring: 'bouncy', velocity: { y: -150 }, delay: i * 26 }));
   };
   const jump = () => {
     if (yeti.current) void hop(yeti.current, 1.1);
@@ -414,16 +398,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     settled: () => setFound(null),
   });
 
-  const people = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const i of items.slice(0, 40)) {
-      const by = i.repost?.pubkey ?? i.event?.pubkey;
-      if (by && !seen.has(by)) seen.set(by, i.id);
-      if (seen.size === 6) break;
-    }
-    return [...seen];
-  }, [items]);
-
   return (
     <>
       <div className={css['bar']} data-on={bar ? '' : undefined}>
@@ -444,11 +418,6 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
             <div className={css['title']} data-away={bar ? '' : undefined}>
               <h1 ref={title} aria-hidden="true">Following</h1>
               {tools}
-            </div>
-            <div ref={flock} className={css['flock']} data-noswipe="">
-              {people.map(([pubkey, id]) => (
-                <Bird key={pubkey} pubkey={pubkey} latest={id} onPick={() => flyTo(id)} />
-              ))}
             </div>
           </header>
           <div ref={list} className={css['rows']} style={{ height: layout.total }}>
@@ -478,45 +447,8 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   );
 }
 
-const birds = (flock: HTMLElement | null) => [...(flock?.querySelectorAll<HTMLElement>('[data-bird]') ?? [])];
-/** People lean into the scroll and duck behind the edge as the header leaves. */
-function lean(flock: HTMLElement | null, speed: number, duck = 0) {
-  if (calm()) return;
-  const tilt = Math.max(-13, Math.min(13, speed * -9));
-  birds(flock).forEach((b, i) => void move(b).to({ rotate: tilt, y: duck * 26, scaleX: 1, scaleY: 1, x: 0 }, { spring: 'bouncy', delay: speed ? 0 : i * 18 }));
-}
-
 const Item = memo(function Item({ item }: { item: TimelineItem }) {
   const note = useEvent(item.id) ?? item.event;
   if (!note) return <div className={css['waiting']} />;
   return <NoteRow note={note} {...(item.repost ? { repostedBy: item.repost.pubkey } : {})} />;
 });
-
-const Bird = memo(function Bird({ pubkey, latest, onPick }: { pubkey: string; latest: string; onPick(): void }) {
-  const { name } = useProfile(pubkey);
-  const ref = useRef<HTMLSpanElement>(null);
-  const before = useRef(latest);
-  // They have posted: a hop on the edge.
-  useEffect(() => {
-    if (before.current !== latest && ref.current) void hop(ref.current, 1.5);
-    before.current = latest;
-  }, [latest]);
-  // New on the edge: climb up from behind it.
-  useLayoutEffect(() => {
-    if (ref.current && !calm()) void move(ref.current).set({ y: 54 }).to({ y: 0 }, { spring: 'bouncy' });
-  }, []);
-  return (
-    <Pressable
-      className={css['bird']}
-      aria-label={`Latest note from ${name}`}
-      onClick={() => {
-        if (ref.current) void hop(ref.current, 1.6);
-        onPick();
-      }}
-    >
-      <span ref={ref} data-bird="" style={{ display: 'block', transformOrigin: '50% 100%' }}>
-        <Avatar pubkey={pubkey} size={50} perched />
-      </span>
-    </Pressable>
-  );
-}, (a, b) => a.pubkey === b.pubkey && a.latest === b.latest);

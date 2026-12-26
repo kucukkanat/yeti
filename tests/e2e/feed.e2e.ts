@@ -281,7 +281,8 @@ test('feed: calm motion ends in the same places', async ({ open }) => {
   await settled(page);
   await page.getByRole('button', { name: 'Show as a list' }).click();
   await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Latest note from Tobi Adeyemi' }).click();
+  // The first press picks the note on screen, the next ones go on from there.
+  for (let i = 0; i < 4; i++) await page.keyboard.press('j');
   await page.waitForTimeout(300);
   check((await reading(page)).includes('11 minutes'), 'flew to the note');
   await page.getByRole('button', { name: 'Like, 3' }).first().click();

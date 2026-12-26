@@ -120,9 +120,9 @@
   color: var(--fg);
 }
 .ghostTop {
-  height: 155px;
-  height: calc(max(44px, var(--safe-top) + 24px) + 111px);
-  padding: max(44px, calc(var(--safe-top) + 24px)) 20px 0;
+  /* As tall as the header of the list, with its title in the same place. */
+  height: calc(max(44px, var(--safe-top) + 24px) + 62px);
+  padding: max(46px, calc(var(--safe-top) + 26px)) 20px 0;
   background: var(--header);
   color: var(--on-header);
   font-size: 38px;

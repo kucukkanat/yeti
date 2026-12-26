@@ -1,6 +1,6 @@
 # Architecture
 
-Read SPEC.md for what we build. This file says how the code is laid out, which APIs to use and who edits what.
+Read AGENTS.md first for how we work. This file says how the code is laid out, which APIs to use and who edits what.
 
 ## Run it
 
@@ -18,7 +18,7 @@ Open `http://localhost:5173/?as=sam` to be signed in as Sam. Other ids: mara, to
 | --- | --- |
 | `npm run typecheck` / `lint` / `test` | Must be clean before you hand over |
 | `npm test -- timeline` | One test file |
-| `npm run build` | Production build. Fails if first-load JS is over 170 KB gzip (now about 125) |
+| `npm run build` | Production build. Fails if first-load JS is over the budget in `scripts/check-size.ts` |
 | `npm run e2e` | Builds mock mode into `dist-mock`, runs every `tests/e2e/*.e2e.ts` in Chromium at 390x844, screenshots in `tests/e2e/shots` |
 | `node tests/e2e/run.ts sheet` | Only tests whose name contains "sheet", using the last mock build |
 | `npm run check` | typecheck, lint, test, build |
@@ -109,7 +109,7 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 | `TextField`, `TextArea`, `InputBar`, `Switch` | Fields take label, hint, error |
 | `Heading`, `Group`, `Row`, `Dot`, `Footnote` | Lists: cards in one mode, ruled rows in the other. `Row` takes start, title, sub, end, to or onClick, clip, danger |
 | `EmptyState`, `Spinner`, `Mascot pose` | Poses: idle, wave, search, sleep, shrug, carry |
-| `Avatar pubkey size perched`, `Name pubkey` | Loads the profile itself |
+| `Avatar pubkey size`, `Name pubkey` | Loads the profile itself |
 | `RichText content inherit interactive chips` | Give it `parseContent(event)`. Quotes are not drawn by it; `NoteRow` draws them |
 | `Sensitive id content`, `useCovered` | Wrap text and media of a note in it: covers notes with a content warning until someone chooses to look |
 | `MediaGrid media onOpen fill` | Reserves space, blurhash, up to five items |
