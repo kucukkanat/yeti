@@ -2,19 +2,25 @@
 
 Sends the app's notifications. It listens at relays for notes that name someone who turned notifications on, and passes them to the push service of their browser. One small Node process with a SQLite file, and an admin page.
 
-## Deploy to Fly.io
+## Deploy to exe.dev
 
-Needs [flyctl](https://fly.io/docs/flyctl/install/), signed in, and an organisation with billing set up.
+Needs an [exe.dev](https://exe.dev) account with a plan, and its SSH key on this computer.
 
 ```
-./deploy.sh yeti-push          # app name, must be free on Fly.io; second argument: organisation
+./deploy.sh yeti-push          # name of the VM, must be free on exe.dev
 ```
 
-The first run creates the app and a volume, and prints the admin password once. Run it again to deploy changes. The admin page is `https://<app>.fly.dev/`. Change the password there. If you forget it, `fly secrets set ADMIN_PASSWORD=<a new one> -a <app>` takes over again.
+The first run creates the VM and opens its web address to everyone; notifications are asked for by phones that are not signed in there. Run it again to deploy changes. `setup.sh` is the part that runs on the VM: Node, a user of its own, and the systemd service `yeti-push`, which starts again after a crash or a restart.
 
-The app uses `https://yeti-push.fly.dev` (`PUSH_SERVER` in `src/config.ts`). Build with `VITE_PUSH_SERVER` for another address, or empty to leave notifications out.
+Without a computer: `https://exe.dev/shell` takes the same commands as `ssh exe.dev`, for example `share set-public yeti-push`.
 
-Keep it at one machine: two would each send everything. The volume holds the key that all subscriptions belong to. If it is lost, people are registered again the next time they open the app.
+The admin page is `https://<vm>.exe.xyz/`. Its first password: `ssh <vm>.exe.xyz sudo cat /etc/yeti-push.env`. Change it in the page. If you forget it, change that file and `sudo systemctl restart yeti-push`: a new one there takes over again.
+
+The log: `ssh <vm>.exe.xyz journalctl -u yeti-push`.
+
+The app uses `https://yeti-push.exe.xyz` (`PUSH_SERVER` in `src/config.ts`). Build with `VITE_PUSH_SERVER` for another address, or empty to leave notifications out.
+
+Keep it at one server: two would each send everything. `/var/lib/yeti-push` holds the key that all subscriptions belong to. If it is lost, people are registered again the next time they open the app.
 
 ## Admin page
 

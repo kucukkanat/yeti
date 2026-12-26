@@ -31,7 +31,7 @@ const notifier = new Notifier(
     ),
   allowLocal,
 );
-const server = serve({ store, notifier, publicKey: keys.publicKey, adminPassword, allowLocal, proxied: !!env['FLY_APP_NAME'] });
+const server = serve({ store, notifier, publicKey: keys.publicKey, adminPassword, allowLocal, proxied: env['PROXIED'] === '1' });
 const port = Number(env['PORT'] ?? 8080);
 server.listen(port, () => console.log(`Listening on ${port}`));
 

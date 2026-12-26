@@ -1,22 +1,13 @@
 #!/usr/bin/env bash
-# Creates the app on Fly.io if needed and deploys it. Needs flyctl, signed in or with FLY_API_TOKEN set.
-#   ./deploy.sh [app name] [organisation]
+# Creates the VM on exe.dev if needed and deploys the server to it.
+#   ./deploy.sh [vm name]
 set -euo pipefail
 cd "$(dirname "$0")"
-APP=${1:-yeti-push}
-ORG=${2:-personal}
-REGION=$(sed -n "s/^primary_region = '\(.*\)'/\1/p" fly.toml)
-FLY=$(command -v fly || command -v flyctl)
+VM=${1:-yeti-push}
 
-$FLY status -a "$APP" >/dev/null 2>&1 || $FLY apps create "$APP" --org "$ORG"
-if ! $FLY volumes list -a "$APP" --json | grep -q '"name": *"data"'; then
-  $FLY volumes create data -a "$APP" --region "$REGION" --size 1 --yes
+if ! ssh exe.dev ls --json | grep -q "\"vm_name\": *\"$VM\""; then
+  ssh exe.dev new --name="$VM" --cpu=1 --memory=2GB --disk=10GB --no-email
+  ssh exe.dev share set-public "$VM"
 fi
-if ! $FLY secrets list -a "$APP" --json | grep -q ADMIN_PASSWORD; then
-  PASSWORD=${ADMIN_PASSWORD:-$(openssl rand -base64 24 | tr -d '/+=')}
-  printf 'ADMIN_PASSWORD=%s\n' "$PASSWORD" | $FLY secrets import -a "$APP" --stage
-  echo "Admin password (shown once, keep it): $PASSWORD"
-fi
-# One machine: two would each send every notification.
-$FLY deploy -a "$APP" --ha=false --yes
-echo "Admin: https://$APP.fly.dev/"
+tar czf - --exclude=node_modules --exclude=data . | ssh "$VM.exe.xyz" 'rm -rf ~/push && mkdir ~/push && tar xzf - -C ~/push && sudo bash ~/push/setup.sh'
+echo "Admin: https://$VM.exe.xyz/"

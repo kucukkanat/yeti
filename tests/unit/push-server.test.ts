@@ -231,3 +231,18 @@ test('one short line of a note', () => {
   expect([...excerpt(note('🙂'.repeat(300)))]).toHaveLength(160);
   expect(excerpt(note('secret', [['content-warning', '']]))).toBe('Sensitive content');
 });
+
+test('behind a proxy the limits count whoever the proxy names, not what the caller claims', async () => {
+  const behind = serve({ store, notifier, publicKey: 'key', adminPassword: PASSWORD, proxied: true });
+  await new Promise<void>((done) => behind.listen(0, '127.0.0.1', done));
+  try {
+    const guess = (from: string) =>
+      fetch(`http://127.0.0.1:${(behind.address() as AddressInfo).port}/admin/login`, { method: 'POST', body: '{"password":"wrong"}', headers: { 'content-type': 'application/json', 'x-forwarded-for': from } }).then((r) => r.status);
+    for (let i = 0; i < 8; i++) expect(await guess(`10.0.0.${i}, 203.0.113.7`)).toBe(401);
+    expect(await guess('10.0.0.99, 203.0.113.7')).toBe(429);
+    expect(await guess('203.0.113.8')).toBe(401);
+  } finally {
+    behind.close();
+    behind.closeAllConnections();
+  }
+});

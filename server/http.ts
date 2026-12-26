@@ -17,7 +17,7 @@ export interface Options {
   adminPassword: string;
   /** Tests only: any push address, and relays on this machine. */
   allowLocal?: boolean;
-  /** Behind Fly's proxy, which says who is calling. */
+  /** Behind a proxy that ends TLS and adds who is calling to `x-forwarded-for`. */
   proxied?: boolean;
 }
 
@@ -159,7 +159,8 @@ export function serve(o: Options): Server {
   const calls = new Limit(60, 600);
   /** One for every private message someone sends. */
   const quiets = new Limit(600, 600);
-  const caller = (req: IncomingMessage) => (o.proxied && String(req.headers['fly-client-ip'] ?? '')) || (req.socket.remoteAddress ?? '');
+  // The last one is from the proxy itself; anything before it is only claimed.
+  const caller = (req: IncomingMessage) => (o.proxied && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()) || (req.socket.remoteAddress ?? '');
 
   const isAdmin = (req: IncomingMessage) => {
     const [until, mac] = (/(?:^|;\s*)session=([\w.]+)/.exec(req.headers.cookie ?? '')?.[1] ?? '').split('.');

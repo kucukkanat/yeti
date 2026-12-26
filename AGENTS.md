@@ -9,6 +9,7 @@ Read this first. `ARCHITECTURE.md` has the interfaces and the reasons behind the
 - Commits carry the owner's name only. No co-author, no "generated with", no mention of an AI in commits, code or docs. Check `git config user.name` before committing: it may be set to a tool. The identity to use is the one in `git log`.
 - Answers are as short as possible. Explain only when asked.
 - When something is disliked, take it out completely, with its code, assets, tests and docs. Do not tone it down or keep a smaller version.
+- The owner is often on a phone. Do not ask them to run commands: do it, or name a web page where it can be tapped.
 - Things that move are judged by eye: film them and look at the frames before saying they are done.
 
 ## Decisions so far
@@ -17,6 +18,7 @@ Do not bring back what was removed.
 
 - **Perched header: only the title and its buttons.** The row of heads that stood there, and stretched during a refresh, was removed.
 - **Pull to refresh belongs to the yeti, in both looks.** The finger makes him take a book from behind his back and put on glasses. He turns pages while the servers are asked, one at least. New notes: he shakes the book and its pages fly out and become the notes. Nothing new: the book goes over his shoulder and he shrugs. (`Reader.tsx`, `pages.ts`, `useStretchPull.ts`; clips in `mascot/props.py`.)
+- The push server runs on exe.dev, as the VM `yeti-push` (`server/README.md`). It moved there from Fly.io. Only one may run: two send everything twice.
 - The yeti never speaks; words go next to him. At most one per screen.
 - The generated yeti avatars (`public/flock`) stay: they stand in for people without a picture.
 
