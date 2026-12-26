@@ -7,6 +7,7 @@ import css from './account.module.css';
 import { backupFile, backupFileName, passwordProblem } from './backup.ts';
 import { copy, Yeti } from './parts.tsx';
 import { suggestPhrase } from './phrase.ts';
+import { SecretKey } from './SecretKey.tsx';
 import { WordsBackup } from './WordsBackup.tsx';
 
 export default function BackupScreen() {
@@ -23,10 +24,10 @@ export default function BackupScreen() {
   return <Local account={account} />;
 }
 
-/** On paper or as a file. The account counts as backed up only after it was really kept somewhere. */
+/** On paper, as a file or as the bare key. The account counts as backed up only after it was really kept somewhere. */
 function Local({ account }: { account: Account }) {
   const { name, named } = useProfile(account.pubkey);
-  const [way, setWay] = useState<'words' | 'file'>();
+  const [way, setWay] = useState<'words' | 'file' | 'key'>();
   const [encrypted, setEncrypted] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const saved = () => {
@@ -38,6 +39,8 @@ function Local({ account }: { account: Account }) {
     <Screen title="Backup">
       {way === 'words' ? (
         <WordsBackup onDone={saved} />
+      ) : way === 'key' ? (
+        <SecretKey onSaved={saved} />
       ) : encrypted ? (
         <Save name={named ? name : 'account'} encrypted={encrypted} onSaved={saved} />
       ) : way === 'file' ? (
@@ -50,6 +53,7 @@ function Local({ account }: { account: Account }) {
           <Group>
             <Row start={<Icon name="write" />} title="24 words on paper" sub="Like a bitcoin wallet: the words are your key" end={<Icon name="forward" size={20} />} onClick={() => setWay('words')} />
             <Row start={<Icon name="download" />} title="An encrypted file" sub="Opened with a password you choose" end={<Icon name="forward" size={20} />} onClick={() => setWay('file')} />
+            <Row start={<Icon name="key" />} title="Copy the private key" sub="For a password manager or another nostr app" end={<Icon name="forward" size={20} />} onClick={() => setWay('key')} />
           </Group>
         </>
       )}
@@ -178,7 +182,12 @@ function Save({ name, encrypted, onSaved }: { name: string; encrypted: string; o
   );
 }
 
-function Done({ way }: { way: 'words' | 'file' }) {
+const BACK = {
+  words: 'To get back in you need the words, and nothing else. Keep them safe.',
+  file: 'To get back in you need the backup and its password. Keep them apart.',
+  key: 'To get back in you need the key, and nothing else. Keep it safe.',
+};
+function Done({ way }: { way: 'words' | 'file' | 'key' }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const r = ref.current?.getBoundingClientRect();
@@ -189,7 +198,7 @@ function Done({ way }: { way: 'words' | 'file' }) {
       <div ref={ref} className={`${css['stack']} ${css['center']}`}>
         <Yeti pose="happy" size={190} />
         <h2 className={css['big']}>You are backed up</h2>
-        <p className={css['lead']}>{way === 'words' ? 'To get back in you need the paper, and nothing else. Keep it safe.' : 'To get back in you need the backup and its password. Keep them apart.'}</p>
+        <p className={css['lead']}>{BACK[way]}</p>
         <Button wide onClick={() => nav.back()}>
           Done
         </Button>

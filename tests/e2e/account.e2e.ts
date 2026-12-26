@@ -242,6 +242,29 @@ test('account: 24 words on paper bring the same account back', async ({ open, sh
   check((await other.evaluate(() => JSON.stringify(localStorage))).includes('d41b22899549e1f3d335a31002cfd382174006e166d3e658e3a5eecdb6463573'), 'the account other apps make of them');
 });
 
+test('account: the private key can be copied and taken away', async ({ open, shot }) => {
+  const page = await open({ as: 'sam', path: '/you/backup' });
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (t: string) => void ((window as any).copied = t);
+  });
+  await page.getByRole('button', { name: /Copy the private key/ }).tap();
+  await settle(page);
+  const hold = await page.getByRole('button', { name: 'Hold to show the key' }).boundingBox();
+  const t = await touch(page);
+  await t.down(hold.x + 60, hold.y + 20);
+  await page.getByRole('button', { name: 'Copy the key' }).waitFor();
+  await t.up();
+  await page.waitForTimeout(300);
+  check(await page.getByRole('button', { name: 'It is stored safely' }).isDisabled(), 'cannot claim it before copying');
+  await page.getByRole('button', { name: 'Copy the key' }).tap();
+  await page.getByText('Private key copied').waitFor();
+  check((await page.evaluate(() => (window as any).copied)) === nsecEncode(PEOPLE.sam.sk), 'the key itself');
+  await page.waitForTimeout(4500);
+  await shot(page, 'account-key-copy');
+  await page.getByRole('button', { name: 'It is stored safely' }).tap();
+  await heading(page, 'You are backed up').waitFor();
+});
+
 test('account: sign in with a key, and the wrong things', async ({ open }) => {
   const page = await open({ path: '/sign-in' });
   const field = page.getByLabel('Account key, backup or signer link');

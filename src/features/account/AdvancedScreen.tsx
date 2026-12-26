@@ -6,8 +6,9 @@ import { longTime } from '@/lib/time';
 import { haptic } from '@/ui/motion';
 import css from './account.module.css';
 import { hostOf, useConnections } from './connections.ts';
-import { copy, Foot, HoldButton } from './parts.tsx';
+import { copy } from './parts.tsx';
 import { webAddress } from './profile-fields.ts';
+import { SecretKey } from './SecretKey.tsx';
 
 /** One level deeper: the words and controls other nostr apps use. */
 export default function AdvancedScreen() {
@@ -172,30 +173,9 @@ function Media() {
 
 function SecretSheet() {
   const { close } = useScreen();
-  const [secret, setSecret] = useState<string | null>(null);
   return (
     <Screen title="Private key" dismiss="Close">
-      <div className={css['stack']}>
-        <p className={css['lead']}>Whoever has this key is you, for good. It cannot be changed. Never paste it into a website or send it to anyone, whatever they say.</p>
-        <p className={css['quiet']}>To move to another phone, a backup is safer: it is encrypted.</p>
-        {secret && <div className={css['code']}>{secret}</div>}
-      </div>
-      <Foot>
-        {secret ? (
-          <>
-            <Button wide look="soft" onClick={() => void copy(secret, 'Private key copied')}>
-              Copy
-            </Button>
-            <Button look="plain" style={{ minHeight: 48 }} onClick={close}>
-              Done
-            </Button>
-          </>
-        ) : (
-          <HoldButton again="Press again to show it" onDone={() => void client.session.exportSecret().then(setSecret, toastError)}>
-            Hold to show the key
-          </HoldButton>
-        )}
-      </Foot>
+      <SecretKey onClose={close} />
     </Screen>
   );
 }
