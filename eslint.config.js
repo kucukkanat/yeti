@@ -6,7 +6,7 @@ import ts from 'typescript-eslint';
 const features = ['feed', 'account', 'messages', 'discover', 'library'];
 
 export default ts.config(
-  { ignores: ['dist', 'dist-mock', 'node_modules', 'design', '**/*.dc.html', '**/.wrangler', '**/node_modules'] },
+  { ignores: ['dist', 'server/dist', 'dist-mock', 'node_modules', 'design', '**/*.dc.html', '**/.wrangler', '**/node_modules'] },
   js.configs.recommended,
   ...ts.configs.strict,
   hooks.configs.flat['recommended-latest'],

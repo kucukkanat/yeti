@@ -3,7 +3,10 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.18" },
-  "scripts": { "start": "node main.ts" },
+  "scripts": {
+    "start": "node main.ts",
+    "build": "rm -rf dist && ../node_modules/.bin/rolldown main.ts --platform node --format esm --dir dist && cp -r public dist/ && echo '{\"type\":\"module\"}' > dist/package.json"
+  },
   "dependencies": {
     "nostr-tools": "^2.27.0",
     "web-push": "^3.6.7",

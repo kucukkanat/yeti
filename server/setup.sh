@@ -22,11 +22,10 @@ id yeti-push >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr
 install -d -m 700 -o yeti-push -g yeti-push "$DATA"
 [ -f "$ENV" ] || (umask 077 && echo "ADMIN_PASSWORD=$(openssl rand -base64 24 | tr -d '/+=')" >"$ENV")
 
-# Made ready beside the running one, so a failed install changes nothing.
+# Made ready beside the running one, so a failed copy changes nothing.
 rm -rf "$APP.new" && mkdir -p "$APP.new"
-cp -r ./*.ts package.json package-lock.json public "$APP.new"
+cp -r dist/. "$APP.new"
 chmod -R u=rwX,go=rX "$APP.new"
-(cd "$APP.new" && PATH="$NODE/bin:$PATH" npm ci --omit=dev --no-audit --no-fund --ignore-scripts)
 
 cat >/etc/systemd/system/yeti-push.service <<UNIT
 [Unit]
@@ -40,7 +39,7 @@ User=yeti-push
 WorkingDirectory=$APP
 EnvironmentFile=$ENV
 Environment=NODE_ENV=production PORT=8000 PROXIED=1 DATA_DIR=$DATA
-ExecStart=$NODE/bin/node --disable-warning=ExperimentalWarning main.ts
+ExecStart=$NODE/bin/node --disable-warning=ExperimentalWarning main.js
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes
