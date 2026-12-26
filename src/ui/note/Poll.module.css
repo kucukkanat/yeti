@@ -1,0 +1,57 @@
+.poll {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 16px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 16px;
+  border-radius: 20px;
+  overflow: hidden;
+  text-align: start;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.option[data-on] {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+.bar {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  transition: transform 0.4s var(--ease-screen);
+}
+.label {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.share {
+  position: relative;
+  font-variant-numeric: tabular-nums;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-height: 44px;
+  font-size: var(--meta-size);
+  font-weight: 500;
+}
+.plain {
+  min-height: 44px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}

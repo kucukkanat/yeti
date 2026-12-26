@@ -32,7 +32,7 @@ test('content: what real notes bring along, in both looks', async ({ open, a, sh
   await row(1).waitFor();
   check(await row(1).getByText('+2', { exact: true }).isVisible(), 'five pictures and a count');
   await row(2).getByText('A relay in a cupboard').waitFor();
-  check((await row(2).getByRole('link', { name: /cupboard/ }).getAttribute('href')).startsWith('https://njump.me/naddr1'), 'an article opens on the web');
+  check((await row(2).getByRole('link', { name: /cupboard/ }).getAttribute('href')).startsWith('/yeti/a/naddr1'), 'an article opens here');
   await row(3).scrollIntoViewIfNeeded();
   check((await row(3).locator('img[src*="mug"]').count()) === 0 && !(await row(3).textContent()).includes('The end'), 'nothing of a covered note is shown or loaded');
   await row(3).getByRole('button', { name: 'Show it' }).tap();

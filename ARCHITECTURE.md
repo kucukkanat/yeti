@@ -34,6 +34,7 @@ The e2e run needs ports 7777, 7778 and 4173, so stop `npm run relay` first and d
 | `src/features/account/`, `src/nostr/signers/` | account: welcome, first steps, sign in, You, profiles (`/p/:id`), edit profile, backup, settings, connections, remote signer |
 | `src/features/messages/` | messages: Messages, chat, new chat, their background service |
 | `src/features/discover/` | discover: Discover, search, topic, pack |
+| `src/features/library/` | library: saved, lists of people and their feeds, articles |
 | everything else | shared: `src/app`, `src/nostr`, `src/ui`, `src/lib`, config files, `tests/mock-relay` |
 
 Rules that keep four people out of each other's way:
@@ -170,11 +171,17 @@ The feed remembers its place by note id, not by scroll offset (`src/features/fee
 **Actions**, on `client.actions`. They update the UI at once, then sign, store and queue. Attach `.catch(toastError)`.
 
 ```ts
-post({ content, replyTo, quote, imeta })    // adds reply, mention, quote and topic tags
+post({ content, replyTo, quote, imeta, warning, poll }) // adds reply, mention, quote and topic tags
 setLiked(event, on)  setReposted(event, on)  remove([events])
 follow([pubkeys])  unfollow([pubkeys])  setMuted(pubkey, on)
 updateProfile({ display_name, about, ... }) // merges; '' clears a field
 changeRelay(url, { read, write } | null)  changeDmRelay(url, on)  turnOnMessages()  announceNewAccount()
+react(event, emoji)                         // in place of a heart
+setListed('save' | 'pin', event, on)        // bookmarks and pinned notes, both public
+setMutedEntry('word' | 't' | 'e', value, on) // mutedEntries() lists everything
+report({ pubkey, note? }, reason, words)    // never sent to the inbox of the person it is about
+vote(poll, optionIds)                       // read with readPoll and tally
+createSet(title, people)  setInSet(d, pubkey, on)  renameSet(d, title)   // lists of people, kind 30000
 editList(kind, (tags) => tags, content?)    // for any other list of the person's own
 restoreList(event)                          // an earlier version, from client.own.backups(kind)
 publish({ kind, tags, content })            // anything else
@@ -223,6 +230,8 @@ Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not 
 - **Service worker** (`src/sw.ts`): precaches the app and the generated avatars, serves every address below its folder from the cache, and keeps the mascot's animation sheets after their first use. Updates wait for a tap on Restart.
 
 - **Media** (`src/features/media/`): a tap on any `MediaGrid` opens the full-screen viewer; pass `onOpen` only to do something else. Composers call `prepareMedia(file)` from `@/features/media/prepare` before `uploadBlob`: it turns, shrinks and re-draws photos, and blanks the location in MP4 video. This folder may be imported by other features.
+- **Articles** (`src/lib/markdown.ts`, `src/features/library/`): Markdown becomes data, then React elements. Never markup, and in linear time.
+- **Files in private messages** (`src/features/messages/files.ts`): encrypted before upload. Only a short list of picture and video types is shown; anything else is a download without its type, because a page opened from a `blob:` address would run as part of this app. Files of strangers load only after accepting.
 - **Search** (`src/features/discover/search.ts`): this device first, then `SEARCH_RELAYS` (NIP-50). Relays that ignore the question are filtered out by matching again. Account keys typed into search are never sent.
 - **No backend.** `server/` is a parked draft of a helper for push notifications and link previews. Nothing in the app uses it, and it is not part of the build.
 

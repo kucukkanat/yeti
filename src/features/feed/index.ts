@@ -7,6 +7,7 @@ export default defineFeature({
   tabs: { home: HomeScreen, bell: lazyScreen(() => import('./ActivityScreen')) },
   routes: [
     { path: '/n/:id', screen: lazyScreen(() => import('./ThreadScreen')), label: 'Note' },
+    { path: '/n/:id/reactions', screen: lazyScreen(() => import('./ReactionsScreen')), label: 'Likes and reposts' },
     { path: '/compose', screen: lazyScreen(() => import('./ComposeScreen')), presentation: 'sheet', label: 'New note' },
   ],
   services: [{ load: () => import('./service') }],

@@ -1,5 +1,6 @@
 import { Kind, reactionTarget, tagValue, tagValues, type NostrEvent } from '@/nostr/types';
 import { parseEntity } from '@/nostr/entities';
+import { readReaction, type Reaction } from '@/nostr/reactions';
 import { isReply, threadRefs } from '@/nostr/threads';
 
 export type Happening = 'reply' | 'also' | 'mention' | 'quote' | 'like' | 'repost' | 'follow';
@@ -13,6 +14,8 @@ export interface Entry {
   note?: { id: string; pubkey?: string };
   /** Whose words to show. Missing while the note is still on its way. */
   words?: NostrEvent;
+  /** The latest emoji among the reactions gathered here. Missing when all are hearts. */
+  emoji?: Reaction;
   /** The note it is about is itself a reply. */
   onReply?: boolean;
 }
@@ -61,11 +64,13 @@ export function buildActivity(events: NostrEvent[], followers: Record<string, nu
     if (target ? target.pubkey !== me : tagValues(e, 'p').at(-1) !== me) continue;
     const key = `${like ? 'like' : 'repost'}:${id}`;
     const g = groups.get(key);
+    const emoji = like ? readReaction(e) : null;
     if (g) {
+      if (emoji && !g.emoji) g.emoji = emoji;
       if (!g.people.includes(e.pubkey)) g.people.push(e.pubkey);
       continue;
     }
-    const entry: Entry = { key, what: like ? 'like' : 'repost', people: [e.pubkey], at: e.created_at, note: { id, pubkey: me }, ...(target ? { words: target, onReply: isReply(target) } : {}) };
+    const entry: Entry = { key, what: like ? 'like' : 'repost', people: [e.pubkey], at: e.created_at, note: { id, pubkey: me }, ...(emoji ? { emoji } : {}), ...(target ? { words: target, onReply: isReply(target) } : {}) };
     groups.set(key, entry);
     out.push(entry);
   }

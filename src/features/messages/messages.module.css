@@ -290,3 +290,37 @@ span.shared {
   justify-content: center;
   gap: 10px;
 }
+
+.attached {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 16px 0;
+  padding: 6px 6px 6px 14px;
+  border-radius: 20px;
+  background: var(--soft);
+  color: var(--on-soft);
+}
+.attached img {
+  width: 44px;
+  height: 44px;
+  margin-left: -6px;
+  border-radius: 14px;
+  object-fit: cover;
+}
+.attached span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 700;
+  text-align: start;
+}

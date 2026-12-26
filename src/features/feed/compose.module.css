@@ -182,3 +182,45 @@
   opacity: 0.65;
   font-size: 0.85em;
 }
+
+.on {
+  background: var(--soft);
+  color: var(--on-soft);
+}
+.extra {
+  display: grid;
+  gap: 10px;
+  padding: 8px 16px 12px 68px;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.choice > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.days {
+  display: flex;
+  gap: 6px;
+}
+.days button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 22px;
+  font-weight: 700;
+}
+.days button[aria-checked='true'] {
+  background: var(--soft);
+  color: var(--on-soft);
+}

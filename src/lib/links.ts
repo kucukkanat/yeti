@@ -23,6 +23,17 @@ export const links = {
   profile: (pubkey: string) => `/p/${npub(pubkey)}`,
   topic: (tag: string) => `/t/${encodeURIComponent(tag.toLowerCase())}`,
   pack: (pubkey: string, identifier: string) => `/pack/${naddr(39089, pubkey, identifier)}`,
+  article: (e: { pubkey: string; identifier: string }, relays: string[] = []) => `/a/${naddr(30023, e.pubkey, e.identifier, relays)}`,
+  articles: '/articles',
+  articlesBy: (pubkey: string) => `/p/${npub(pubkey)}/articles`,
+  following: (pubkey: string) => `/p/${npub(pubkey)}/following`,
+  followers: (pubkey: string) => `/p/${npub(pubkey)}/followers`,
+  /** Who liked and reposted a note. */
+  reactions: (n: NoteRef) => `/n/${nevent(n.id, [], n.pubkey)}/reactions`,
+  saved: '/saved',
+  lists: '/lists',
+  list: (pubkey: string, identifier: string) => `/lists/${naddr(30000, pubkey, identifier)}`,
+  muted: '/settings/muted',
   search: (q = '') => `/search${query({ q })}`,
   chat: (pubkey: string) => `/messages/${npub(pubkey)}`,
   newChat: '/messages/new',
@@ -40,5 +51,7 @@ export function pathForEntity(input: string): string | null {
   if (!e) return null;
   if (e.type === 'profile') return links.profile(e.pubkey);
   if (e.type === 'event') return links.note({ id: e.id, ...(e.author ? { pubkey: e.author } : {}) }, e.relays);
-  return e.kind === 39089 ? links.pack(e.pubkey, e.identifier) : null;
+  if (e.kind === 39089) return links.pack(e.pubkey, e.identifier);
+  if (e.kind === 30023) return links.article(e, e.relays);
+  return e.kind === 30000 ? links.list(e.pubkey, e.identifier) : null;
 }

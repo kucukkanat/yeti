@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { links, nav, useRoute } from '@/app';
-import { client, parseEntity, useContacts, useIsMuted, useListsReady, useMe, useProfile } from '@/nostr';
-import { ActionSheet, Button, EmptyState, haptic, IconButton, InputBar, Link, move, Screen, scrollToTop, toast, toastError, useScreen, type SheetAction } from '@/ui';
+import { client, parseEntity, uploadBlob, useContacts, useIsMuted, useListsReady, useMe, useProfile } from '@/nostr';
+import { ActionSheet, Button, EmptyState, haptic, Icon, IconButton, InputBar, Link, move, Screen, scrollToTop, toast, toastError, useScreen, type SheetAction } from '@/ui';
 import { Bubble } from './Bubble';
+import { encryptFile, pickAnything, readyToSend, type Outgoing } from './files';
 import { useConversation, useInbox, useReach } from './hooks';
 import css from './messages.module.css';
-import { isRequest, keyFor, type Message } from './model';
+import { FILE, isRequest, keyFor, type Message } from './model';
 import { Faces, Names } from './parts';
 import { momentLabel, startsMoment } from './text';
 
@@ -106,9 +107,42 @@ function Chat({ id, me }: { id: string; me: string }) {
   const toEnd = () => scrollToTop(scroller.current);
 
   const [text, setText] = useDraft(id);
-  const send = () => {
-    if (!inbox) return;
+  const [file, setFile] = useState<Outgoing | null>(null);
+  /** Null when nothing is being uploaded, otherwise how much is. */
+  const [share, setShare] = useState<number | null>(null);
+  const upload = useRef<AbortController>(undefined);
+  useEffect(() => () => upload.current?.abort(), []);
+  useEffect(() => () => void (file?.preview && URL.revokeObjectURL(file.preview)), [file]);
+  const attach = async () => {
+    const picked = await pickAnything();
+    if (!picked) return;
+    try {
+      setFile(await readyToSend(picked));
+    } catch (e) {
+      toastError(e);
+    }
+  };
+  const send = async () => {
+    if (!inbox || share !== null) return;
+    if (file) {
+      const stop = (upload.current = new AbortController());
+      setShare(0);
+      try {
+        const { blob, tags } = await encryptFile(file);
+        const { url } = await uploadBlob(client, blob, { signal: stop.signal, onprogress: setShare });
+        if (stop.signal.aborted) return;
+        await inbox.sendFile(id, url, tags);
+        setFile(null);
+      } catch (e) {
+        // The file stays attached, to try again or take off.
+        if ((e as Error).name !== 'AbortError') toastError(e);
+        return;
+      } finally {
+        setShare(null);
+      }
+    }
     const value = text;
+    if (!value.trim()) return;
     setText('');
     atEnd.current = true;
     if (scroller.current) scroller.current.scrollTop = 0;
@@ -124,7 +158,7 @@ function Chat({ id, me }: { id: string; me: string }) {
       haptic();
       const actions: SheetAction[] = [];
       if (m.state === 'failed') actions.push({ label: 'Try again', icon: 'send', run: () => inbox?.retry(id, m.id) });
-      if (m.content) actions.push({ label: 'Copy text', icon: 'copy', now: true, run: () => void navigator.clipboard.writeText(m.content).then(() => toast('Copied.'), () => toast('Copying is not allowed here.')) });
+      if (m.content && m.kind !== FILE) actions.push({ label: 'Copy text', icon: 'copy', now: true, run: () => void navigator.clipboard.writeText(m.content).then(() => toast('Copied.'), () => toast('Copying is not allowed here.')) });
       if (m.state === 'failed') actions.push({ label: 'Delete', icon: 'trash', danger: true, run: () => inbox?.discard(id, m.id) });
       if (actions.length) nav.present(<ActionSheet title="Message" actions={actions} />, 'Message options');
     },
@@ -172,7 +206,23 @@ function Chat({ id, me }: { id: string; me: string }) {
       <div><Button look="soft" onClick={check}>Check again</Button></div>
     </div>
   ) : (
-    <InputBar value={text} onChange={setText} onSend={send} label="Message" />
+    <div>
+      {file && (
+        <div className={css['attached']}>
+          {file.preview && file.kind === 'image' ? <img src={file.preview} alt="" /> : <Icon name={file.kind === 'video' ? 'play' : 'article'} />}
+          <span>{share === null ? file.name : `Sending, ${Math.round(share * 100)}%`}</span>
+          <IconButton icon="close" size={18} label={share === null ? 'Remove file' : 'Stop sending'} onClick={() => (share === null ? setFile(null) : upload.current?.abort())} />
+        </div>
+      )}
+      <InputBar
+        value={text}
+        onChange={setText}
+        onSend={() => void send()}
+        label="Message"
+        ready={!!file && share === null}
+        before={<IconButton icon="clip" label="Attach a file" disabled={!!file} style={{ alignSelf: 'center' }} onClick={() => void attach()} />}
+      />
+    </div>
   );
 
   const lastMine = messages.findLast((m) => m.from === me)?.id;

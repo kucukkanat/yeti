@@ -2,7 +2,7 @@ import { links, nav } from '@/app';
 import type { NostrClient } from '@/nostr/client';
 import { parseEntity } from '@/nostr/entities';
 import { threadRefs } from '@/nostr/threads';
-import { Kind, tagValue, type NostrEvent } from '@/nostr/types';
+import { isHex64, Kind, tagValue, type NostrEvent } from '@/nostr/types';
 import { toast } from '@/ui';
 import { ActivityFeed, currentActivity } from './activity-feed';
 import { draftKey, drafts } from './drafts';
@@ -33,7 +33,9 @@ export function start({ client, pubkey }: { client: NostrClient; pubkey: string 
 /** Every server refused: the note leaves the feed and its words go back into the composer. */
 async function rescue(client: NostrClient, note: NostrEvent) {
   const parent = threadRefs(note).parent;
-  const quoted = tagValue(note, 'q');
+  const q = tagValue(note, 'q');
+  // Articles are quoted by address. Those stay in the text.
+  const quoted = isHex64(q) ? q : undefined;
   const reply = parent && { id: parent.id, ...(parent.author ? { pubkey: parent.author } : {}) };
   // The quoted note is added again when the note is sent.
   const text = quoted ? note.content.replace(/\s*nostr:(?:note|nevent)1[a-z0-9]+\s*$/i, (m) => (parseEntity(m)?.type === 'event' ? '' : m)) : note.content;

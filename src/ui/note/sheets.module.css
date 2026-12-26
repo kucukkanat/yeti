@@ -1,0 +1,27 @@
+.emoji {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 6px;
+  padding: 4px 18px 16px;
+}
+.emoji button {
+  height: 56px;
+  border-radius: 20px;
+  font-size: 30px;
+  line-height: 1;
+}
+.emoji button[aria-pressed='true'] {
+  background: var(--soft);
+}
+.pad {
+  padding: 0 14px 20px;
+}
+.words {
+  padding: 4px 22px 14px;
+  font-size: 19px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}

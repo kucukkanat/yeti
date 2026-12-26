@@ -36,12 +36,19 @@ export const Kind = {
   Seal: 13,
   PrivateMessage: 14,
   GenericRepost: 16,
+  PollVote: 1018,
   GiftWrap: 1059,
+  Poll: 1068,
+  Report: 1984,
   Mutes: 10000,
+  Pins: 10001,
   RelayList: 10002,
+  Bookmarks: 10003,
   DmRelays: 10050,
   MediaServers: 10063,
   BlossomAuth: 24242,
+  FollowSet: 30000,
+  Article: 30023,
   FollowPack: 39089,
 } as const;
 
@@ -52,6 +59,9 @@ export const isEphemeral = (k: number) => k >= 20000 && k < 30000;
 export const tagValue = (e: { tags: string[][] }, name: string) => e.tags.find((t) => t[0] === name)?.[1];
 export const tagValues = (e: { tags: string[][] }, name: string) =>
   e.tags.flatMap((t) => (t[0] === name && t[1] ? [t[1]] : []));
+
+/** kind:pubkey:identifier, the name of something that can be replaced (NIP-01). */
+export const addressOf = (e: Pick<NostrEvent, 'kind' | 'pubkey' | 'tags'>) => `${e.kind}:${e.pubkey}:${tagValue(e, 'd') ?? ''}`;
 
 /** The note a reaction is about: the last one it names (NIP-25). Older apps name the whole conversation. */
 export const reactionTarget = (e: { tags: string[][] }) => e.tags.findLast((t) => t[0] === 'e' && isHex64(t[1]))?.[1];

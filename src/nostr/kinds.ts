@@ -22,6 +22,7 @@ const NAMES: Record<number, string> = {
   42: 'Chat message',
   1063: 'File',
   1068: 'Poll',
+  1984: 'Report',
   1311: 'Chat message',
   9041: 'Fundraiser',
   9735: 'Payment',

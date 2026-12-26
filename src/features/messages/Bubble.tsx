@@ -4,6 +4,7 @@ import { longTime } from '@/lib/time';
 import { naddr, parseContent, type Token } from '@/nostr';
 import { Icon, Link, MediaGrid, move, Name, Pressable, RichText } from '@/ui';
 import css from './messages.module.css';
+import { FileBody } from './FileBody';
 import { FILE, missedBy, type Message } from './model';
 import { Names } from './parts';
 import { isBigEmoji } from './text';
@@ -16,7 +17,7 @@ function quotePath(t: Extract<Token, { type: 'quote' }>): string | null {
 }
 
 function Body({ m, trusted }: { m: Message; trusted: boolean }) {
-  if (m.kind === FILE) return <>Sent a file. It cannot be opened here yet.</>;
+  if (m.kind === FILE) return <FileBody m={m} trusted={trusted} />;
   const c = parseContent(m);
   const quotes = c.tokens.filter((t) => t.type === 'quote');
   return (

@@ -49,8 +49,8 @@ function AddressQuote({ at }: { at: Extract<Ref, { type: 'address' }> }) {
   return <OtherCard event={event} />;
 }
 
-/** Something this app has no screen for: what it is, its title, and a way to open it on the web. */
-function OtherCard({ event }: { event: NostrEvent }) {
+/** Something that is not a note: what it is, its title, and a way to open it, on the web when this app has no screen for it. */
+function OtherCard({ event, link = true }: { event: NostrEvent; link?: boolean }) {
   const { name } = useProfile(event.pubkey);
   const muted = useIsMuted(event.pubkey);
   if (muted) return <span className={`${css['quote']} ${css['quoteWait']}`}>Something from someone you muted</span>;
@@ -73,9 +73,21 @@ function OtherCard({ event }: { event: NostrEvent }) {
       {d.image && <img className={css['thumb']} src={d.image} alt="" loading="lazy" decoding="async" draggable={false} />}
     </>
   );
+  if (!link)
+    return (
+      <span className={css['quote']} {...authorTint(event.pubkey)}>
+        {body}
+      </span>
+    );
   if (event.kind === Kind.FollowPack)
     return (
       <Link to={links.pack(event.pubkey, identifier ?? '')} stop className={css['quote']} {...authorTint(event.pubkey)}>
+        {body}
+      </Link>
+    );
+  if (event.kind === Kind.Article)
+    return (
+      <Link to={links.article({ pubkey: event.pubkey, identifier: identifier ?? '' })} stop className={css['quote']} {...authorTint(event.pubkey)}>
         {body}
       </Link>
     );
@@ -87,7 +99,8 @@ function OtherCard({ event }: { event: NostrEvent }) {
   );
 }
 
-export function QuoteCard({ note, link = true }: { note: NostrEvent; link?: boolean }) {
+export const QuoteCard = (p: { note: NostrEvent; link?: boolean }) => (readsLikeNote(p.note.kind) ? <WordsCard {...p} /> : <OtherCard event={p.note} {...(p.link === undefined ? {} : { link: p.link })} />);
+function WordsCard({ note, link = true }: { note: NostrEvent; link?: boolean }) {
   const { name } = useProfile(note.pubkey);
   const muted = useIsMuted(note.pubkey);
   const hidden = useIsHidden(note);
@@ -105,6 +118,7 @@ export function QuoteCard({ note, link = true }: { note: NostrEvent; link?: bool
             <NoteTime note={note} />
           </span>
         </span>
+        {note.kind === Kind.Poll && <span className={css['kind']}>Poll</span>}
         <span className={css['quoteBody']}>{covered ? `Marked as sensitive${content.warning ? `: ${content.warning}` : ''}` : content.tokens.length + content.topics.length ? <RichText content={content} interactive={false} /> : content.media.length ? (content.media[0]!.alt ?? (content.media[0]!.kind === 'video' ? 'Video' : 'Picture')) : 'Empty note'}</span>
       </span>
       {picture && <img className={css['thumb']} src={picture.url} alt="" loading="lazy" decoding="async" draggable={false} />}
