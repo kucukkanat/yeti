@@ -50,6 +50,8 @@ export class Nav {
   private after: (() => void)[] = [];
   /** Going back is asynchronous. Anything opened meanwhile has to wait, or it would be what gets closed. */
   private leaving = false;
+  /** When a finger that came from the edge of the screen was last seen. 0 for any other. */
+  private edge = 0;
 
   private cfg: NavConfig = { tabPaths: { home: '/', find: '', chats: '', bell: '', me: '' }, tabFor: () => 'home', exists: () => false };
 
@@ -78,7 +80,23 @@ export class Nav {
       }
     }
     addEventListener('popstate', this.popped);
-    return () => removeEventListener('popstate', this.popped);
+    // Before 18 Safari does not say that its own swipe from the edge already moved the screen.
+    const touch = (e: TouchEvent) => {
+      const x = e.touches[0]?.clientX ?? NaN;
+      if ('standalone' in navigator) this.edge = x < 32 || x > innerWidth - 32 ? Infinity : 0;
+    };
+    const lift = () => {
+      if (this.edge) this.edge = Date.now();
+    };
+    addEventListener('touchstart', touch, { passive: true });
+    addEventListener('touchend', lift, { passive: true });
+    addEventListener('touchcancel', lift, { passive: true });
+    return () => {
+      removeEventListener('popstate', this.popped);
+      removeEventListener('touchstart', touch);
+      removeEventListener('touchend', lift);
+      removeEventListener('touchcancel', lift);
+    };
   }
 
   private tabAt(path: string): TabId | undefined {
@@ -89,12 +107,13 @@ export class Nav {
 
   private popped = (e: PopStateEvent) => {
     const s = e.state as Saved | null;
+    const own = this.leaving;
     this.leaving = false;
     if (s?.v !== 1) return;
     this.index = s.i;
     this.root = s.r;
     const alive = s.stack.filter((x) => !x.local || this.sheets.has(x.key));
-    this.instant = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition ?? false;
+    this.instant = (e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition ?? (!own && Date.now() - this.edge < 1500);
     const keys = new Set(alive.map((x) => x.key));
     this.state.set({ tab: s.tab, stack: alive });
     for (const k of this.sheets.keys()) if (!keys.has(k)) setTimeout(() => this.sheets.delete(k), 1000);

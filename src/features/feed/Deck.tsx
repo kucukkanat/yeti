@@ -178,6 +178,8 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     const from = before.indexOf(place.id ?? '');
     // While the first page comes in, someone who has not moved yet stays with the newest note.
     const keep = landed || (state.status === 'loading' && from <= 0) ? undefined : keepPlace(before, next, place.id);
+    // Nothing above has changed, as when older notes arrive. Setting the position would stop a swipe on iPhones.
+    if (keep && keep === place.id && next.indexOf(keep) === from) return stage();
     // Without a place to keep (after a refresh) the newest note it is.
     const to = keep ? next.indexOf(keep) : 0;
     pin(to * height + (keep && from >= 0 ? Math.max(-height, Math.min(height, el.scrollTop - from * height)) : 0));

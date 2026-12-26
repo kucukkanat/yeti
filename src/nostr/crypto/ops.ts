@@ -1,4 +1,5 @@
 import { finalizeEvent, generateSecretKey, getEventHash, getPublicKey, verifyEvent } from 'nostr-tools/pure';
+import * as nip04 from 'nostr-tools/nip04';
 import * as nip19 from 'nostr-tools/nip19';
 import * as nip44 from 'nostr-tools/nip44';
 import * as nip49 from 'nostr-tools/nip49';
@@ -100,6 +101,15 @@ export const ops = {
       }
     }
     return out;
+  },
+
+  /** Only for reading old lists. Nothing is written this way any more. */
+  decrypt04: async (pubkey: string, peer: string, payload: string): Promise<string | null> => {
+    try {
+      return payload.length > 200_000 ? null : nip04.decrypt(await secret(pubkey), peer, payload);
+    } catch {
+      return null;
+    }
   },
 
   hash: async (e: UnsignedEvent): Promise<string> => getEventHash(e),

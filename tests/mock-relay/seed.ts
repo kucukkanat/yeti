@@ -33,7 +33,7 @@ export const PEOPLE = {
 } satisfies Record<string, Person>;
 export type PersonId = keyof typeof PEOPLE;
 
-const ADDRESS: Record<string, string> = {
+export const ADDRESS: Record<string, string> = {
   sam: 'sam@home.example', mara: 'mara@fjordmail.example', tobi: 'tobi@relayhaus.example', june: 'june@papercrane.example',
   rafa: 'rafael@maresia.example', ines: 'ines@nightbus.example', otto: 'otto@werkbank.example', noor: 'noor@hives.example', pim: 'pim@veerpont.example',
 };

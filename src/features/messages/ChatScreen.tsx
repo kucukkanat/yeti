@@ -19,7 +19,15 @@ export default function ChatScreen() {
     if (!me || people.length > 10 || people.some((e) => e?.type !== 'profile')) return null;
     return keyFor(people.flatMap((e) => (e?.type === 'profile' && e.pubkey !== me ? [e.pubkey] : []))) || me;
   }, [id, me]);
-  if (!key || !me) return <Screen title="Conversation"><EmptyState pose="shrug" title="This link is broken">Ask for a new one, or search for the person.</EmptyState></Screen>;
+  if (!me)
+    return (
+      <Screen title="Conversation">
+        <EmptyState pose="wave" title="Messages need an account" action={<Button onClick={() => nav.push(links.welcome)}>Join</Button>}>
+          It takes a moment, and nobody asks for your email.
+        </EmptyState>
+      </Screen>
+    );
+  if (!key) return <Screen title="Conversation"><EmptyState pose="shrug" title="This link is broken">Ask for a new one, or search for the person.</EmptyState></Screen>;
   return <Chat key={key} id={key} me={me} />;
 }
 
@@ -116,7 +124,7 @@ function Chat({ id, me }: { id: string; me: string }) {
       haptic();
       const actions: SheetAction[] = [];
       if (m.state === 'failed') actions.push({ label: 'Try again', icon: 'send', run: () => inbox?.retry(id, m.id) });
-      if (m.content) actions.push({ label: 'Copy text', icon: 'copy', run: () => void navigator.clipboard.writeText(m.content).then(() => toast('Copied.'), () => toast('Copying is not allowed here.')) });
+      if (m.content) actions.push({ label: 'Copy text', icon: 'copy', now: true, run: () => void navigator.clipboard.writeText(m.content).then(() => toast('Copied.'), () => toast('Copying is not allowed here.')) });
       if (m.state === 'failed') actions.push({ label: 'Delete', icon: 'trash', danger: true, run: () => inbox?.discard(id, m.id) });
       if (actions.length) nav.present(<ActionSheet title="Message" actions={actions} />, 'Message options');
     },
@@ -130,9 +138,8 @@ function Chat({ id, me }: { id: string; me: string }) {
     setTimeout(() => inbox?.clear(id), 450);
   };
   const mute = (on: boolean, leave = false) => {
-    client.actions.setMuted(people[0]!, on).catch(toastError);
     if (leave) nav.back();
-    toast(on ? `${name} is muted.` : `${name} is no longer muted.`, on ? { action: { label: 'Undo', run: () => void client.actions.setMuted(people[0]!, false).catch(toastError) } } : {});
+    client.actions.setMuted(people[0]!, on).then(() => toast(on ? `${name} is muted.` : `${name} is no longer muted.`, on ? { action: { label: 'Undo', run: () => void client.actions.setMuted(people[0]!, false).catch(toastError) } } : {}), toastError);
   };
   const options = () => {
     const single = people.length === 1 && id !== me;

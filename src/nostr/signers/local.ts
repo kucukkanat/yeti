@@ -8,4 +8,5 @@ export const localSigner = (pubkey: string): Signer => ({
   signEvent: (t) => crypt.sign(pubkey, t),
   encrypt44: (peer, text) => crypt.encrypt44(pubkey, peer, text),
   decrypt44: (items) => crypt.decrypt44(pubkey, items),
+  decrypt04: (peer, payload) => crypt.decrypt04(pubkey, peer, payload),
 });

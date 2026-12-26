@@ -87,6 +87,7 @@
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+  touch-action: pan-y;
   display: flex;
   flex-direction: column;
   gap: 12px;

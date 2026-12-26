@@ -75,6 +75,7 @@ describe('Timeline', () => {
     for (let i = 0; i < 5; i++) r.add(a.sign(1, `old${i}`, [], 1000 - i));
     const first = makeClient([r.url]);
     await first.fetch([{ kinds: [1], authors: [a.pk] }]);
+    await first.db.set('range:f', { from: 0, to: 1000 });
     await first.destroy();
     for (let i = 0; i < 25; i++) r.add(a.sign(1, `new${i}`, [], 5000 - i));
     c = makeClient([r.url], { storage: first.config.storage });
@@ -86,6 +87,21 @@ describe('Timeline', () => {
     expect(texts(t)).toEqual([...Array(10).keys()].map((i) => `new${i}`));
     while (!t.state.get().end) await t.loadMore();
     expect(t.state.get().items).toHaveLength(30);
+  });
+
+  it('does not mistake strays on the disk for a cached feed', async () => {
+    r = await relay();
+    const a = someone();
+    r.add(a.sign(1, 'stray', [['t', 'bread']], 1000));
+    const first = makeClient([r.url]);
+    await first.fetch([{ kinds: [1], authors: [a.pk] }]);
+    await first.destroy();
+    for (let i = 0; i < 3; i++) r.add(a.sign(1, `new${i}`, [['t', 'bread']], 5000 - i));
+    c = makeClient([r.url], { storage: first.config.storage });
+    const t = open(c.timeline('topic:bread', { filter: { kinds: [1], '#t': ['bread'] } }));
+    await until(() => t.state.get().status === 'ready');
+    expect(texts(t)).toEqual(['new0', 'new1', 'new2', 'stray']);
+    expect(t.state.get().newCount).toBe(0);
   });
 
   it('does not mistake a note fetched for something else for a cached feed', async () => {

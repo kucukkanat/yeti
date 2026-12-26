@@ -9,8 +9,9 @@ import { Session } from './session.ts';
 import { Timeline, type TimelineOptions } from './timeline.ts';
 import { Actions } from './actions.ts';
 import type { Filter, NostrEvent } from './types.ts';
-import { isAddressable, isEventShape, isReplaceable, Kind, sameEvent, tagValue } from './types.ts';
+import { isAddressable, isEventShape, isReplaceable, Kind, reactionTarget, sameEvent, tagValue } from './types.ts';
 import { crypt, Verifier } from './crypto/index.ts';
+import { Addresses } from './addresses.ts';
 import { OwnLists } from './own-lists.ts';
 
 export interface ClientConfig {
@@ -96,6 +97,7 @@ export class NostrClient {
   /** Account whose own lists (contacts, mutes, relays) are known. Until it matches, "follows nobody" means "not loaded yet". */
   readonly listsReadyFor = createStore<string | null>(null);
   readonly own: OwnLists;
+  readonly addresses: Addresses;
 
   private verifier = new Verifier();
   /** Signature checks under way, by id. */
@@ -126,7 +128,13 @@ export class NostrClient {
     });
     this.pool.onbad = () => this.remember();
     let who = this.session.pubkey;
+    let here = new Set(this.session.state.get().accounts.map((a) => a.pubkey));
     this.session.state.subscribe(() => {
+      // Also when it happened in another tab.
+      const now = new Set(this.session.state.get().accounts.map((a) => a.pubkey));
+      for (const p of here) if (!now.has(p)) void this.db.forgetAccount(p);
+      for (const p of now) if (!here.has(p)) this.db.welcome(p);
+      here = now;
       if (this.session.pubkey === who) return;
       who = this.session.pubkey;
       this.pool.signOut();
@@ -142,6 +150,7 @@ export class NostrClient {
     this.queue = new PublishQueue(this.pool, this.db, undefined, config.retryDelay);
     this.queue.onaccepted = (e, url) => this.store.markSeen(e.id, url);
     this.own = new OwnLists(this);
+    this.addresses = new Addresses(this.db);
     this.actions = new Actions(this);
     this.store.onchange = (added, removed) => {
       if (added) this.db.save(added, this.session.state.get().accounts.some((a) => a.pubkey === added.pubkey));
@@ -498,8 +507,7 @@ export class NostrClient {
         const marked = e.tags.find((t) => t[0] === 'e' && t[1] === id);
         if (marked?.[3] !== 'mention') replies.add(e.id);
       } else if (e.kind === Kind.Reaction && e.content !== '-') {
-        // The reacted-to note is the last e tag (NIP-25).
-        if (e.tags.filter((t) => t[0] === 'e').at(-1)?.[1] === id) likes.add(e.pubkey);
+        if (reactionTarget(e) === id) likes.add(e.pubkey);
       } else if (e.kind === Kind.Repost || e.kind === Kind.GenericRepost) reposts.add(e.pubkey);
     }
     const o = this.actions.overlay.get();
@@ -560,6 +568,7 @@ export class NostrClient {
     for (const t of this.timelines.values()) t.stop();
     for (const b of [this.profiles, this.events, this.stats]) b.clear();
     this.own.close();
+    this.addresses.stop();
     this.queue.stop();
     this.pool.destroy();
     await this.db.close();

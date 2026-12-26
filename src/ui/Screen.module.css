@@ -24,7 +24,8 @@
   min-height: 0;
   overflow: hidden auto;
   overscroll-behavior-y: contain;
-  -webkit-overflow-scrolling: touch;
+  /* A scroller starts afresh with what fingers may do, so what the layers around it say has to be said again. */
+  touch-action: pan-y;
 }
 .tab > .body {
   padding-bottom: var(--nav-space);

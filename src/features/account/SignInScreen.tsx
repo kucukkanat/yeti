@@ -8,6 +8,7 @@ import css from './account.module.css';
 import type { Connected } from '@/nostr/signers/nip46';
 import { classify, PROBLEM } from './credentials.ts';
 import { paths } from './paths.ts';
+import { pickFile } from './photo.ts';
 
 /** Forgets the session key of an earlier connection to the same account. */
 export async function addRemote(c: Connected) {
@@ -76,7 +77,6 @@ export default function SignInScreen() {
     }
   };
   const open = async () => {
-    const { pickFile } = await import('./photo.ts');
     const file = await pickFile('.txt,text/plain');
     if (!file) return;
     const content = file.size < 100_000 ? await file.text() : '';

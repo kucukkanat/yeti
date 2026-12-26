@@ -53,6 +53,9 @@ export const tagValue = (e: { tags: string[][] }, name: string) => e.tags.find((
 export const tagValues = (e: { tags: string[][] }, name: string) =>
   e.tags.flatMap((t) => (t[0] === name && t[1] ? [t[1]] : []));
 
+/** The note a reaction is about: the last one it names (NIP-25). Older apps name the whole conversation. */
+export const reactionTarget = (e: { tags: string[][] }) => e.tags.findLast((t) => t[0] === 'e' && isHex64(t[1]))?.[1];
+
 const HEX64 = /^[0-9a-f]{64}$/;
 export const isHex64 = (s: unknown): s is string => typeof s === 'string' && HEX64.test(s);
 

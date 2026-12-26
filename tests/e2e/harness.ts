@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { preview, type PreviewServer } from 'vite';
 import { MockRelay } from '../mock-relay/relay.ts';
-import { buildWorld, type World } from '../mock-relay/seed.ts';
+import { ADDRESS, buildWorld, PEOPLE, type World } from '../mock-relay/seed.ts';
 
 const root = execSync('npm root -g').toString().trim();
 const { chromium } = createRequire(`${root}/`)('playwright') as { chromium: any };
@@ -84,6 +84,13 @@ export async function runAll(only?: string) {
           deviceScaleFactor: 2, isMobile: !desktop, hasTouch: !desktop, colorScheme: dark ? 'dark' : 'light',
         });
         contexts.push(context);
+        // Websites that confirm the addresses of the sample people. Nothing is asked outside.
+        await context.route('**/.well-known/nostr.json*', (r: any) => {
+          const u = new URL(r.request().url());
+          const name = u.searchParams.get('name') ?? '_';
+          const id = Object.keys(ADDRESS).find((k) => ADDRESS[k] === `${name}@${u.host}`) as keyof typeof PEOPLE | undefined;
+          return r.fulfill({ json: { names: id ? { [name]: PEOPLE[id].pubkey } : {} }, headers: { 'access-control-allow-origin': '*' } });
+        });
         await context.addInitScript((m: string) => {
           if (!localStorage.getItem('yeti:prefs')) localStorage.setItem('yeti:prefs', JSON.stringify({ feedMode: m }));
         }, mode);

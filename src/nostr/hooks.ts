@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore, type RefObject } from 'react';
 import { useStore } from '../lib/store.ts';
 import type { NoteStats } from './client.ts';
 import { client } from './instance.ts';
@@ -18,6 +18,28 @@ export function useAccount(): Account | null {
 }
 /** Pubkey of the signed-in person, or null. */
 export const useMe = (): string | null => useSession().active;
+
+/**
+ * Someone's address (NIP-05), once its website has confirmed that it is theirs: anyone can claim any address.
+ * Undefined until then. Give the element that shows it when there may be many, so that only those in view are checked.
+ */
+export function useVerifiedAddress({ pubkey, address }: Pick<Profile, 'pubkey' | 'address'>, row?: RefObject<Element | null>): string | undefined {
+  useStore(client.addresses.version);
+  const known = client.addresses.verdict(pubkey, address);
+  useEffect(() => {
+    if (known !== undefined || !address) return;
+    const el = row?.current;
+    if (!el) return client.addresses.check(address);
+    const o = new IntersectionObserver((x) => {
+      if (!x.some((i) => i.isIntersecting)) return;
+      o.disconnect();
+      client.addresses.check(address);
+    });
+    o.observe(el);
+    return () => o.disconnect();
+  }, [known, address, row]);
+  return known ? address : undefined;
+}
 
 /** Latest replaceable event of a person, from memory. Does not fetch; see useProfile and client.fetch. */
 export function useReplaceable(kind: number, pubkey: string | null | undefined, d = ''): NostrEvent | undefined {
@@ -93,6 +115,12 @@ export function useIsFollowing(pubkey: string): boolean {
 export function useIsMuted(pubkey: string): boolean {
   useStore(client.actions.muteVersion);
   return client.actions.isMuted(pubkey);
+}
+
+/** For quotes and single notes: hidden for who wrote it or for what it says. */
+export function useIsHidden(note: NostrEvent): boolean {
+  useStore(client.actions.muteVersion);
+  return client.actions.isHidden(note);
 }
 
 /**

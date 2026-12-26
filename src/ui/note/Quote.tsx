@@ -3,7 +3,7 @@ import { links } from '../../lib/links.ts';
 import type { ParsedContent } from '../../nostr/content.ts';
 import { parseContent } from '../../nostr/content.ts';
 import { naddr, nevent } from '../../nostr/entities.ts';
-import { useAddress, useEvent, useIsMuted, useProfile } from '../../nostr/hooks.ts';
+import { useAddress, useEvent, useIsHidden, useIsMuted, useProfile } from '../../nostr/hooks.ts';
 import { describeEvent, kindName, readsLikeNote } from '../../nostr/kinds.ts';
 import type { NostrEvent } from '../../nostr/types.ts';
 import { isAddressable, Kind, tagValue } from '../../nostr/types.ts';
@@ -90,7 +90,8 @@ function OtherCard({ event }: { event: NostrEvent }) {
 export function QuoteCard({ note, link = true }: { note: NostrEvent; link?: boolean }) {
   const { name } = useProfile(note.pubkey);
   const muted = useIsMuted(note.pubkey);
-  if (muted) return <span className={`${css['quote']} ${css['quoteWait']}`}>A note from someone you muted</span>;
+  const hidden = useIsHidden(note);
+  if (hidden) return <span className={`${css['quote']} ${css['quoteWait']}`}>{muted ? 'A note from someone you muted' : 'A note about something you muted'}</span>;
   const content = parseContent(note);
   const covered = content.warning !== undefined;
   const picture = covered ? undefined : content.media.find((m) => m.kind === 'image');

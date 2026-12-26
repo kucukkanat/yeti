@@ -103,6 +103,13 @@
   overflow: clip;
   overflow-clip-margin: 10px;
 }
+/* Safari cannot clip with a margin; the same edge, drawn another way. */
+@supports not (overflow-clip-margin: 10px) {
+  .body {
+    overflow: visible;
+    clip-path: inset(-10px);
+  }
+}
 .big {
   margin-top: auto;
   flex: none;

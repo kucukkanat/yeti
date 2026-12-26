@@ -42,8 +42,6 @@ export class Session {
   readonly state;
   private signers = new Map<string, Promise<Signer>>();
   private readonly storage: KeyValue;
-  /** Lets the client purge per-account data. */
-  onsignout?: (pubkey: string) => void;
 
   constructor(
     private readonly key: string,
@@ -230,6 +228,5 @@ export class Session {
       const at = s.accounts.find((a) => a.pubkey === pubkey)?.createdAt ?? 0;
       return { accounts, active: s.active === pubkey ? (accounts[0]?.pubkey ?? null) : s.active, gone: { ...s.gone, [pubkey]: Math.max(Date.now(), at) } };
     });
-    this.onsignout?.(pubkey);
   }
 }

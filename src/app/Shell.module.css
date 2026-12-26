@@ -38,7 +38,16 @@
 /* Kept with its scroll position, but no longer styled, laid out or painted along with the rest. */
 .pane[data-hidden] {
   visibility: hidden;
-  content-visibility: hidden;
+}
+/* A yeti that cannot be seen has no reason to move. */
+.pane[data-hidden] canvas {
+  display: none;
+}
+/* Not on iPhones, where scrollers skipped this way are not sure to keep their position. */
+@supports not (-webkit-touch-callout: none) {
+  .pane[data-hidden] {
+    content-visibility: hidden;
+  }
 }
 .blank {
   position: absolute;

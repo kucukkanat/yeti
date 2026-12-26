@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { nav } from '@/app';
 import { createStore, useStore } from '@/lib/store';
-import { client, Kind, useContacts, useMe, useProfile } from '@/nostr';
+import { client, Kind, useContacts, useMe, useProfile, useVerifiedAddress } from '@/nostr';
 import { Avatar, Footnote, Group, Heading, Row, Screen, Spinner, TextField } from '@/ui';
 import { useConversations } from './hooks';
 import css from './messages.module.css';
@@ -18,10 +18,11 @@ function useProfilesVersion() {
 function Person({ pubkey }: { pubkey: string }) {
   const p = useProfile(pubkey);
   const me = useMe();
-  const sub = p.address ?? p.about.split('\n')[0];
+  const face = useRef<HTMLSpanElement>(null);
+  const sub = useVerifiedAddress(p, face) ?? p.about.split('\n')[0];
   // The sheet closes first, so back from the conversation leads to the list.
   const go = () => nav.popToRoot(() => nav.push(chatPath(pubkey)));
-  return <Row start={<Avatar pubkey={pubkey} size={44} />} title={pubkey === me ? 'Notes to self' : p.name} {...(sub ? { sub } : {})} clip onClick={go} />;
+  return <Row start={<span ref={face}><Avatar pubkey={pubkey} size={44} /></span>} title={pubkey === me ? 'Notes to self' : p.name} {...(sub ? { sub } : {})} clip onClick={go} />;
 }
 
 export default function NewChatScreen() {

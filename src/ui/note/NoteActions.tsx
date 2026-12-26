@@ -8,7 +8,7 @@ import { Pressable } from '../controls.tsx';
 import { Icon } from '../Icon.tsx';
 import { burst, calm, Count, haptic, move } from '../motion/index.ts';
 import { useNavigate, usePresent } from '../screen-context.ts';
-import { toast, toastError } from '../Toast.tsx';
+import { askToJoin, toast, toastError } from '../Toast.tsx';
 import { NoteMenu } from './NoteMenu.tsx';
 import css from './note.module.css';
 
@@ -25,6 +25,7 @@ const centre = (el: Element): [number, number] => {
 
 /** Like with everything that goes with it. Shared by the button, a double tap and the action fan. */
 export function like(note: NostrEvent, on: boolean, at?: [number, number], icon?: Element | null) {
+  if (!client.session.account) return askToJoin();
   if (icon && !calm()) void move(icon as HTMLElement).set({ scaleY: on ? 0.55 : 0.8, scaleX: on ? 1.25 : 0.9 }).to({ scaleX: 1, scaleY: 1 }, { spring: 'bouncy', velocity: on ? { scaleX: 9, scaleY: 12 } : {} });
   const from = at ?? (icon ? centre(icon) : undefined);
   if (on && from) celebrate(from[0], from[1], note.pubkey);
@@ -33,6 +34,7 @@ export function like(note: NostrEvent, on: boolean, at?: [number, number], icon?
 }
 /** Repost: the arrows spin once and the note nudges sideways. */
 export function repost(note: NostrEvent, on: boolean, quote: () => void, icon?: Element | null) {
+  if (!client.session.account) return askToJoin();
   if (!calm()) {
     if (icon) void move(icon as HTMLElement).set({ rotate: on ? -360 : 360 }).to({ rotate: 0 }, { spring: 'gentle' });
     const card = icon?.closest<HTMLElement>('[data-nudge]') ?? document.querySelector<HTMLElement>(`[data-note="${note.id}"]`)?.closest<HTMLElement>('[data-nudge]');
@@ -52,7 +54,7 @@ export function NoteActions({ note, onReply, size = 22, more = false }: { note: 
   const arrows = useRef<HTMLSpanElement>(null);
   return (
     <div className={css['actions']} onClick={(e) => e.stopPropagation()}>
-      <Pressable className={css['action']} aria-label={`Reply, ${s.replies}`} onClick={(e) => (onReply ? onReply(e.currentTarget) : go(links.compose({ reply: note })))}>
+      <Pressable className={css['action']} aria-label={`Reply, ${s.replies}`} onClick={(e) => (!client.session.account ? askToJoin() : onReply ? onReply(e.currentTarget) : go(links.compose({ reply: note })))}>
         <Icon name="reply" size={size} />
         <Count value={s.replies} />
       </Pressable>

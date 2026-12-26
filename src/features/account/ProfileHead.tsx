@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Profile } from '@/nostr';
-import { parseContent } from '@/nostr';
+import { parseContent, useMe, useVerifiedAddress } from '@/nostr';
 import { Avatar, RichText } from '@/ui';
 import css from './account.module.css';
 
@@ -11,6 +11,8 @@ const host = (url: string) => {
 
 /** Picture, name and words of a person, the same for yourself and everyone else. */
 export function ProfileHead({ profile, avatarRef, action, children }: { profile: Profile; avatarRef?: React.Ref<HTMLDivElement>; action?: ReactNode; children?: ReactNode }) {
+  const address = useVerifiedAddress(profile);
+  const mine = useMe() === profile.pubkey;
   return (
     <div className={css['head']} data-hero-words="">
       <div className={css['headRow']}>
@@ -21,7 +23,12 @@ export function ProfileHead({ profile, avatarRef, action, children }: { profile:
       </div>
       <div>
         <h2 className={css['big']} data-part="name">{profile.named ? profile.name : 'No name yet'}</h2>
-        {profile.address && <div className={css['quiet']} style={{ marginTop: 4, overflowWrap: 'anywhere' }}>{profile.address}</div>}
+        {(address || (mine && profile.address)) && (
+          <div className={css['quiet']} style={{ marginTop: 4, overflowWrap: 'anywhere' }}>
+            {profile.address}
+            {!address && ' (not confirmed, so only you see it)'}
+          </div>
+        )}
       </div>
       {profile.about && (
         <p className={css['about']}>

@@ -53,7 +53,8 @@ export class Thread {
       const root = refs.root?.id ?? this.id;
       this.rootId = root;
       if (root !== this.id) this.client.needEvent(root, refs.root?.relay ? [refs.root.relay] : [], refs.root?.author);
-      const filter = { kinds: [Kind.Note], '#e': [root] };
+      // Some apps only name the note they answer, not the start of the conversation.
+      const filter = { kinds: [Kind.Note], '#e': [...new Set([root, this.id])] };
       this.closers.push(this.client.watchEvent(root, () => this.derive()));
       this.closers.push(this.client.store.watch([filter], () => this.derive()));
       void this.client.loadCached(filter).then(() => this.derive());
@@ -74,9 +75,13 @@ export class Thread {
   private derive() {
     const { store, actions } = this.client;
     const focus = store.get(this.id);
-    if (!focus) return;
+    if (!focus) {
+      const mine = this.client.session.state.get().accounts.map((a) => a.pubkey);
+      if (store.isDeleted(this.id, this.state.get().focus?.pubkey ?? this.author, (p) => mine.includes(p))) this.state.set({ ancestors: [], replies: [], status: 'missing' });
+      return;
+    }
     const rootId = threadRefs(focus).root?.id ?? this.id;
-    const all = store.query({ kinds: [Kind.Note], '#e': [rootId] }).filter((e) => !actions.isMuted(e.pubkey) || e.id === this.id);
+    const all = store.query({ kinds: [Kind.Note], '#e': [...new Set([rootId, this.id])] }).filter((e) => !actions.isHidden(e) || e.id === this.id);
     const ancestors: NostrEvent[] = [];
     const seen = new Set([this.id]);
     for (let up = threadRefs(focus).parent; up && !seen.has(up.id); ) {

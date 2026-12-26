@@ -94,7 +94,9 @@ export function attachDrag(el: HTMLElement, { axis, direction = 0, mouse = false
   const finish = (e: PointerEvent) => {
     if (e.pointerId !== id) return;
     id = -1;
-    if (on) h.onend(along(e) - origin, e.type === 'pointercancel' ? 0 : v.at(e.timeStamp));
+    // Taken away by the browser, for its own swipe back for example: then it must not count as one of ours.
+    if (on && e.type === 'pointercancel') h.onend(0, 0);
+    else if (on) h.onend(along(e) - origin, v.at(e.timeStamp));
     else h.onrelease?.();
     on = false;
   };

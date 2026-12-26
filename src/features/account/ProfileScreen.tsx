@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { shareUrl } from '@/lib/base';
-import { links, nav, useRoute } from '@/app';
+import { lookUpAddress, type Lookup } from '@/lib/nip05';
+import { links, nav, Redirect, useRoute } from '@/app';
 import { client, nprofile, npub, parseEntity, useContacts, useIsFollowing, useIsMuted, useMe, useProfile, useTimeline, type NostrEvent } from '@/nostr';
-import { ActionSheet, authorColor, Button, EmptyState, Icon, IconButton, Link, NoteRow, Screen, Spinner, toast, toastError } from '@/ui';
+import { ActionSheet, authorColor, Button, EmptyState, Icon, IconButton, Link, NoteRow, Screen, Spinner, askToJoin, toast, toastError } from '@/ui';
 import { burst, haptic, hop, move } from '@/ui/motion';
 import css from './account.module.css';
 import { copy } from './parts.tsx';
@@ -10,7 +11,10 @@ import { ProfileHead } from './ProfileHead.tsx';
 
 /** A person: yourself or anyone else. */
 export default function ProfileScreen() {
-  const e = parseEntity(useRoute<{ id: string }>().params.id);
+  const { id } = useRoute<{ id: string }>().params;
+  const e = parseEntity(id);
+  if (!e && /^([\w.+-]+@)?([\w-]+\.)+[a-z]{2,}$/i.test(id)) return <ByAddress key={id} address={id.includes('@') ? id : `_@${id}`} />;
+  if (e?.type === 'event') return <Redirect to={links.note({ id: e.id, ...(e.author ? { pubkey: e.author } : {}) }, e.relays)} />;
   if (e?.type !== 'profile')
     return (
       <Screen title="Profile">
@@ -18,6 +22,26 @@ export default function ProfileScreen() {
       </Screen>
     );
   return <Person pubkey={e.pubkey} hints={e.relays} />;
+}
+
+/** name@domain: the domain knows who that is. */
+function ByAddress({ address }: { address: string }) {
+  const [hit, setHit] = useState<Lookup>();
+  useEffect(() => {
+    let on = true;
+    void lookUpAddress(address.toLowerCase()).then((r) => on && setHit(r));
+    return () => void (on = false);
+  }, [address]);
+  if (hit?.state === 'found') return <Person pubkey={hit.pubkey} hints={hit.relays} />;
+  return (
+    <Screen title="Profile">
+      {!hit ? (
+        <Spinner />
+      ) : (
+        <EmptyState pose="search" title={hit.state === 'missing' ? 'Nobody by that address' : 'That address is not answering'} action={<Button onClick={() => nav.push(links.search(address.split('@')[0] === '_' ? address.slice(2) : address))}>Search instead</Button>} />
+      )}
+    </Screen>
+  );
 }
 
 function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
@@ -39,8 +63,7 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
 
   const setMuted = (on: boolean) => {
     haptic();
-    client.actions.setMuted(pubkey, on).catch(toastError);
-    toast(on ? `You will not see ${profile.name} any more` : `${profile.name} is back`, on ? { action: { label: 'Undo', run: () => setMuted(false) } } : {});
+    client.actions.setMuted(pubkey, on).then(() => toast(on ? `You will not see ${profile.name} any more` : `${profile.name} is back`, on ? { action: { label: 'Undo', run: () => setMuted(false) } } : {}), toastError);
   };
   const share = async () => {
     const url = shareUrl(links.profile(pubkey));
@@ -52,8 +75,8 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
       <ActionSheet
         title={profile.name}
         actions={[
-          { label: 'Share profile', icon: 'share', run: () => void share() },
-          { label: 'Copy address', detail: npub(pubkey).slice(0, 20) + '…', icon: 'copy', run: () => void copy(`nostr:${nprofile(pubkey, client.router.writeRelays(pubkey) ?? [])}`) },
+          { label: 'Share profile', icon: 'share', now: true, run: () => void share() },
+          { label: 'Copy address', detail: npub(pubkey).slice(0, 20) + '…', icon: 'copy', now: true, run: () => void copy(`nostr:${nprofile(pubkey, client.router.writeRelays(pubkey) ?? [])}`) },
           ...(pubkey === me ? [] : [{ label: muted ? 'Unmute' : 'Mute', detail: muted ? 'Show their notes again' : 'Hide their notes and replies. They are not told.', icon: 'mute' as const, danger: !muted, run: () => setMuted(!muted) }]),
         ]}
       />,
@@ -114,6 +137,7 @@ function FollowButton({ pubkey, name, onFollow }: { pubkey: string; name: string
   const on = useIsFollowing(pubkey);
   const label = useRef<HTMLSpanElement>(null);
   const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (!client.session.account) return askToJoin();
     const r = e.currentTarget.getBoundingClientRect();
     haptic(on ? 'tick' : 'success');
     if (label.current) void move(label.current).set({ scale: 0.55 }).to({ scale: 1 }, { spring: 'bouncy' });

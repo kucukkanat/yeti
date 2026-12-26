@@ -140,7 +140,7 @@ export class Timeline {
     const o = this.options;
     // Otherwise one wrong clock sits at the top for good and hides everything newer.
     if (e.created_at > nowish() && !this.client.local.has(e.id)) return false;
-    if (this.client.actions.isMuted(e.pubkey)) return false;
+    if (this.client.actions.isHidden(e)) return false;
     if (!o.replies && isReply(e)) return false;
     if (isNoise(e) && !this.client.local.has(e.id)) return false;
     return !o.accept || o.accept(e);
@@ -170,7 +170,8 @@ export class Timeline {
       // they would look like the whole story and hide what lies between them.
       // My own are always known: also one written offline a moment before the app was closed.
       const inside = (e: NostrEvent) => !range || e.pubkey === this.client.session.pubkey || (e.created_at >= range.from && e.created_at <= range.to);
-      const cached = all.filter((e) => (this.options.known || this.client.fromDisk.has(e.id)) && inside(e)).slice(0, this.pageSize);
+      // Without such a stretch there are only strays: wait for the first page, or for the news that there is none.
+      const cached = name && !range && !this.options.known ? [] : all.filter((e) => (this.options.known || this.client.fromDisk.has(e.id)) && inside(e)).slice(0, this.pageSize);
       if (cached.length) for (const id of this.shown.keys()) if (!this.client.local.has(id)) this.shown.delete(id);
       for (const e of cached) this.shown.set(e.id, e);
       if (cached.length) {
@@ -313,7 +314,7 @@ export class Timeline {
       } else if (!byNote.has(id)) {
         const event = this.client.store.get(id);
         if (!event) this.await(id, e);
-        if (event ? this.client.actions.isMuted(event.pubkey) || event.kind !== Kind.Note || isNoise(event) : this.lost.has(id)) continue;
+        if (event ? this.client.actions.isHidden(event) || event.kind !== Kind.Note || isNoise(event) : this.lost.has(id)) continue;
         byNote.set(id, { id, repost: e, at: e.created_at, ...(event ? { event } : {}) });
       }
     }

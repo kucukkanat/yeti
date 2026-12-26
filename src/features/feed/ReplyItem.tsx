@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { links } from '@/app';
 import { longTime } from '@/lib/time';
-import { parseContent, useNoteStats, useProfile, type NostrEvent } from '@/nostr';
+import { parseContent, useIsHidden, useIsMuted, useNoteStats, useProfile, type NostrEvent } from '@/nostr';
 import { authorTint, Avatar, Count, FoldedText, Icon, like, Link, MediaGrid, MoreButton, NoteTime, Pressable, Quotes, Sensitive, useFeedMode } from '@/ui';
 import css from './thread.module.css';
 
@@ -21,6 +21,10 @@ export const ReplyItem = memo(function ReplyItem({ note, depth = 0, chosen = fal
   const { name } = useProfile(note.pubkey);
   const s = useNoteStats(note.id);
   const content = parseContent(note);
+  const hidden = useIsHidden(note);
+  const muted = useIsMuted(note.pubkey);
+  // Replies like this are left out. One higher up in the conversation keeps its place, or the rest makes no sense.
+  if (hidden) return <p className={css['none']}>{muted ? 'A note from someone you muted' : 'A note about something you muted'}</p>;
   const deck = mode === 'deck';
   const indent = Math.min(depth, DEEPEST) * (deck ? 26 : 22);
   const body = (

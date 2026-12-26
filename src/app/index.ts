@@ -6,3 +6,4 @@ export type { TabId } from './nav.ts';
 export { links, pathForEntity } from '../lib/links.ts';
 export { useShortcuts } from './shortcuts.ts';
 export { nav } from './navigation.ts';
+export { Redirect } from './Redirect.tsx';

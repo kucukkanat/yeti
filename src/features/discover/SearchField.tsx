@@ -36,6 +36,7 @@ export function SearchField({ value, onChange, focus = false }: { value: string;
           label="Clear"
           className={css['clear']}
           onPointerDown={(e) => e.preventDefault()}
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             onChange('');
             input.current?.focus();

@@ -5,6 +5,7 @@ import type { Signer } from './types.ts';
 interface Extension {
   getPublicKey(): Promise<string>;
   signEvent(e: EventTemplate): Promise<NostrEvent>;
+  nip04?: { decrypt(peer: string, payload: string): Promise<string> };
   nip44?: { encrypt(peer: string, text: string): Promise<string>; decrypt(peer: string, payload: string): Promise<string> };
 }
 const extension = () => (globalThis as { nostr?: Extension }).nostr;
@@ -29,6 +30,7 @@ export async function openSigner(expected?: string): Promise<Signer> {
       if (e.pubkey !== pubkey) throw new Error('The extension is using a different account. Switch it back and try again.');
       return e;
     },
+    decrypt04: async (peer, payload) => (await ext.nip04?.decrypt(peer, payload).catch(() => null)) ?? null,
     encrypt44: async (peer, text) => cipher().encrypt(peer, text),
     async decrypt44(items) {
       const c = cipher();

@@ -60,9 +60,9 @@ export function NoteMenu({ note }: { note: NostrEvent }) {
   const mine = note.pubkey === me;
   const actions: SheetAction[] = [
     { label: 'Quote', icon: 'repost', run: () => go(links.compose({ quote: note })) },
-    { label: 'Share', icon: 'share', run: () => void share(note) },
+    { label: 'Share', icon: 'share', now: true, run: () => void share(note) },
   ];
-  if (text) actions.push({ label: 'Copy text', icon: 'copy', run: () => void copy(text, 'Text copied') });
+  if (text) actions.push({ label: 'Copy text', icon: 'copy', now: true, run: () => void copy(text, 'Text copied') });
   if (mine)
     actions.push({
       label: 'Delete note',
@@ -85,8 +85,9 @@ export function NoteMenu({ note }: { note: NostrEvent }) {
       icon: 'mute',
       danger: !muted,
       run: () => {
-        client.actions.setMuted(note.pubkey, !muted).catch(toastError);
-        toast(muted ? `${name} is no longer muted` : `You will not see ${name} any more`, { action: { label: 'Undo', run: () => void client.actions.setMuted(note.pubkey, muted).catch(toastError) } });
+        client.actions
+          .setMuted(note.pubkey, !muted)
+          .then(() => toast(muted ? `${name} is no longer muted` : `You will not see ${name} any more`, { action: { label: 'Undo', run: () => void client.actions.setMuted(note.pubkey, muted).catch(toastError) } }), toastError);
       },
     });
   }

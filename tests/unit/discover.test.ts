@@ -11,6 +11,7 @@ const person = (name: string, extra: object = {}): Person & { profile: NostrEven
   return { ...p, profile: p.sign(0, JSON.stringify({ name, ...extra })) };
 };
 const nobody = () => false;
+const nobodyKnown = { follows: new Set<string>(), friends: new Map<string, number>() };
 
 describe('reading a search', () => {
   const pk = 'ab'.repeat(32);
@@ -37,15 +38,15 @@ describe('ranking', () => {
   const fan = person('Bob', { about: 'I like Mara' });
   it('puts names before the rest and ignores accents', () => {
     expect(fold('Mára')).toBe('mara');
-    expect(rankPeople([fan.profile, tamara.profile, mara.profile], 'mara', new Set(), new Map())).toEqual([mara.pk, tamara.pk, fan.pk]);
+    expect(rankPeople([fan.profile, tamara.profile, mara.profile], 'mara', nobodyKnown)).toEqual([mara.pk, tamara.pk, fan.pk]);
     expect(scorePerson(mara.profile, 'lind')).toBeGreaterThan(0);
     expect(scorePerson(mara.profile, 'mara vegetables')).toBeGreaterThan(0);
     expect(scorePerson(mara.profile, 'mara radio')).toBe(0);
   });
   it('prefers people you know over namesakes', () => {
     const other = person('mara');
-    expect(rankPeople([other.profile, mara.profile], 'mara', new Set([other.pk]), new Map())[0]).toBe(other.pk);
-    expect(rankPeople([other.profile, mara.profile], 'mara', new Set(), new Map([[mara.pk, 5]]))[0]).toBe(mara.pk);
+    expect(rankPeople([other.profile, mara.profile], 'mara', { follows: new Set([other.pk]), friends: new Map() })[0]).toBe(other.pk);
+    expect(rankPeople([other.profile, mara.profile], 'mara', { follows: new Set(), friends: new Map([[mara.pk, 5]]) })[0]).toBe(mara.pk);
   });
   it('drops spam, muted people and floods from notes', () => {
     const [a, b, c] = [someone(), someone(), someone()];
@@ -55,7 +56,7 @@ describe('ranking', () => {
       c.sign(1, 'Bread is muted'),
       someone().sign(1, 'cake'),
     ];
-    const out = pickNotes(notes, 'BREAD', (p) => p === c.pk);
+    const out = pickNotes(notes, 'BREAD', (e) => e.pubkey === c.pk);
     expect(out.map((e) => e.content)).toEqual(['bread 0', 'bread 1', 'bread 2']);
     expect(worthReading(a.sign(1, 'hi', [['e', 'ab'.repeat(32), '', 'root']]))).toBe(false);
   });

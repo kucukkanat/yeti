@@ -17,7 +17,7 @@ export { prefs, reducedMotion, setPref, useFeedMode, usePrefs, type FeedMode, ty
 export { Name, RichText } from './RichText.tsx';
 export { Screen, scrollToTop } from './Screen.tsx';
 export { useNavigate, usePresent, useScreen, useTabReselect } from './screen-context.ts';
-export { toast, toastError } from './Toast.tsx';
+export { askToJoin, toast, toastError } from './Toast.tsx';
 export { burst, calm, Count, flip, haptic, hop, move, onFrame, wobble, type SpringName } from './motion/index.ts';
 export { usePullToRefresh } from './usePullToRefresh.ts';
 export { VideoPlayer } from './VideoPlayer.tsx';

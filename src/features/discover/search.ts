@@ -1,5 +1,5 @@
 import type { Filter, NostrClient, NostrEvent, Entity } from '@/nostr';
-import { isHex64, isReply, Kind, parseContent, parseEntity, parseProfile } from '@/nostr';
+import { isReply, Kind, parseContent, parseEntity, parseProfile } from '@/nostr';
 
 export type Query =
   | { type: 'empty' }
@@ -76,23 +76,48 @@ export interface Found {
 /** How many notes of one person a page of results may hold. */
 const PER_AUTHOR = 3;
 
-export function rankPeople(events: Iterable<NostrEvent>, q: string, follows: ReadonlySet<string>, friends: ReadonlyMap<string, number>, remote: ReadonlyMap<string, number> = new Map()): string[] {
+/**
+ * Names are free: famous ones have dozens of copies. What cannot be copied is an address that its website confirms,
+ * most of all one at a domain with that very name. A claim nobody has checked yet counts a little, which brings it into
+ * view, where it is checked.
+ */
+export function scoreAddress(address: string | undefined, q: string, verdict: boolean | null | undefined): number {
+  if (!address) return 0;
+  const [name, domain] = address.includes('@') ? (fold(address).split('@') as [string, string]) : ['_', fold(address)];
+  const whole = fold(q).replace(/\s+/g, '');
+  const site = domain.split('.').slice(0, -1).includes(whole);
+  const worth = site && (name === '_' || name === whole) ? 60 : name === whole ? 40 : 12;
+  // Quite a few websites do not let browsers ask. That says nothing about the person.
+  return verdict ? worth : verdict === false ? 0 : worth / 2;
+}
+
+export interface Signals {
+  follows: ReadonlySet<string>;
+  /** How many of the people you follow follow them. */
+  friends: ReadonlyMap<string, number>;
+  /** Place in the answer of a search relay. */
+  remote?: ReadonlyMap<string, number>;
+  verdict?(pubkey: string, address: string | undefined): boolean | null | undefined;
+}
+export function rankPeople(events: Iterable<NostrEvent>, q: string, { follows, friends, remote = new Map(), verdict = () => undefined }: Signals): string[] {
   const out: { pubkey: string; score: number }[] = [];
   for (const e of events) {
     const own = scorePerson(e, q);
     const rank = remote.get(e.pubkey);
     if (!own) continue;
     // Someone you know, or someone people you know follow, is more likely meant than a namesake.
-    out.push({ pubkey: e.pubkey, score: own + (follows.has(e.pubkey) ? 60 : 0) + Math.min(50, (friends.get(e.pubkey) ?? 0) * 8) + (rank === undefined ? 0 : Math.max(0, 15 - rank)) });
+    const { address } = parseProfile(e.pubkey, e);
+    const known = (follows.has(e.pubkey) ? 200 : 0) + Math.min(100, (friends.get(e.pubkey) ?? 0) * 12);
+    out.push({ pubkey: e.pubkey, score: own + known + scoreAddress(address, q, verdict(e.pubkey, address)) + (rank === undefined ? 0 : Math.max(0, 15 - rank)) });
   }
   return out.sort((a, b) => b.score - a.score || (a.pubkey < b.pubkey ? -1 : 1)).map((x) => x.pubkey);
 }
-export function pickNotes(events: Iterable<NostrEvent>, q: string, isMuted: (p: string) => boolean, limit = 30): NostrEvent[] {
+export function pickNotes(events: Iterable<NostrEvent>, q: string, isHidden: (e: NostrEvent) => boolean, limit = 30): NostrEvent[] {
   const seen = new Map<string, number>();
   const out: NostrEvent[] = [];
   for (const e of [...events].sort((a, b) => b.created_at - a.created_at)) {
     if (out.length >= limit) break;
-    if (isMuted(e.pubkey) || !matchesText(e, q) || isSpammy(e)) continue;
+    if (isHidden(e) || !matchesText(e, q) || isSpammy(e)) continue;
     const n = seen.get(e.pubkey) ?? 0;
     if (n >= PER_AUTHOR) continue;
     seen.set(e.pubkey, n + 1);
@@ -152,22 +177,4 @@ export function askRelays(client: NostrClient, relays: string[], q: string, on: 
   };
 }
 
-export type Lookup = { state: 'found'; pubkey: string; relays: string[] } | { state: 'missing' } | { state: 'unreachable' };
-/** NIP-05: asks the domain who the name belongs to. Many domains do not allow browsers to ask; that is not an error. */
-export async function lookUpAddress(address: string, fetcher: typeof fetch = fetch): Promise<Lookup> {
-  const [name = '_', domain = ''] = address.split('@');
-  try {
-    // The specification forbids following redirects.
-    const r = await fetcher(`https://${domain}/.well-known/nostr.json?name=${encodeURIComponent(name)}`, { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(6000) });
-    if (!r.ok) return { state: r.status === 404 ? 'missing' : 'unreachable' };
-    const d = (await r.json()) as { names?: Record<string, unknown>; relays?: Record<string, unknown> } | null;
-    const names = d?.names ?? {};
-    const key = Object.keys(names).find((k) => k.toLowerCase() === name);
-    const pubkey = key === undefined ? undefined : names[key];
-    if (!isHex64(pubkey)) return { state: 'missing' };
-    const relays = d?.relays?.[pubkey];
-    return { state: 'found', pubkey, relays: Array.isArray(relays) ? relays.filter((x): x is string => typeof x === 'string').slice(0, 5) : [] };
-  } catch {
-    return { state: 'unreachable' };
-  }
-}
+export { lookUpAddress, type Lookup } from '@/lib/nip05';

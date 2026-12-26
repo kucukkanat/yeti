@@ -47,6 +47,12 @@ export class EventStore {
 
   replaceable = (kind: number, pubkey: string, d = '') => this.latest.get(replaceKey(kind, pubkey, d));
 
+  /** Its author asked for it to be deleted. Without a known author, only when one of `mine` did. */
+  isDeleted(id: string, author: string | undefined, mine: (pubkey: string) => boolean): boolean {
+    const by = this.deleted.get(id);
+    return !!by && (author ? by.has(author) : [...by].some(mine));
+  }
+
   /** Returns true when the event changed anything. */
   add(e: NostrEvent, opts: { persist?: boolean } = {}): boolean {
     if (this.events.has(e.id) || isEphemeral(e.kind)) return false;
@@ -131,6 +137,8 @@ export class EventStore {
         let s = this.deleted.get(value);
         if (!s) this.deleted.set(value, (s = new Set()));
         s.add(del.pubkey);
+        // Someone may be waiting for it.
+        this.dirtyKeys.add(idKey(value));
         if (this.events.get(value)?.pubkey === del.pubkey) this.remove(value);
       } else if (name === 'a' && value) {
         const [kind, pubkey, ...d] = value.split(':');

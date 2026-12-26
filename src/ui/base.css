@@ -14,6 +14,13 @@ body {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+/* Newer Safari colours its bars after the page, not after theme-color. On a phone the app covers all of it. */
+@media (max-width: 699px) {
+  html,
+  body {
+    background: var(--edge, var(--page));
+  }
+}
 /* Fixed so the page itself can never scroll or bounce; only screens do. */
 body {
   position: fixed;
@@ -87,6 +94,26 @@ textarea:focus-visible {
 }
 img {
   -webkit-user-drag: none;
+}
+/* iPhones lift links to drag them, which would end a long press. */
+@media (hover: none) {
+  a {
+    -webkit-user-drag: none;
+  }
+}
+/* On the Home Screen of an iPhone the clock is always white, also over a light screen. See main.tsx. */
+[data-white-clock][data-theme='light'] body::after {
+  content: '';
+  position: fixed;
+  z-index: 30;
+  inset: 0 0 auto;
+  height: calc(var(--safe-top) * 1.3);
+  /* Deepens whatever colour is there instead of laying grey over it. */
+  -webkit-backdrop-filter: brightness(0.62) saturate(1.7);
+  backdrop-filter: brightness(0.62) saturate(1.7);
+  -webkit-mask: linear-gradient(#000 45%, transparent);
+  mask: linear-gradient(#000 45%, transparent);
+  pointer-events: none;
 }
 .sr-only {
   position: absolute;

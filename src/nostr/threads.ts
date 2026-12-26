@@ -31,8 +31,14 @@ export function threadRefs(e: NostrEvent): ThreadRefs {
 }
 export const isReply = (e: NostrEvent) => threadRefs(e).parent !== undefined;
 
-/** Tags for a reply to `parent`, following NIP-10: root, reply, and everyone already in the conversation. */
-export function replyTags(parent: NostrEvent, hint: (id: string) => string | undefined = () => undefined): string[][] {
+/** Everyone tagged is told. Some conversations carry hundreds of strangers along. */
+const MOST_PEOPLE = 30;
+
+/**
+ * Tags for a reply to `parent`, following NIP-10: root, reply, and the people already in the conversation. Where there
+ * are too many, those who matter most stay: who is answered, who started it and who the reply names.
+ */
+export function replyTags(parent: NostrEvent, hint: (id: string) => string | undefined = () => undefined, who: { root?: string | undefined; named?: string[] } = {}): string[][] {
   const refs = threadRefs(parent);
   const root = refs.root;
   const parentHint = hint(parent.id) ?? '';
@@ -42,7 +48,9 @@ export function replyTags(parent: NostrEvent, hint: (id: string) => string | und
         ['e', parent.id, parentHint, 'reply', parent.pubkey],
       ]
     : [['e', parent.id, parentHint, 'root', parent.pubkey]];
-  for (const p of new Set([parent.pubkey, ...tagValues(parent, 'p').filter(isHex64)])) tags.push(['p', p]);
+  const first = [parent.pubkey, ...[who.root ?? root?.author].filter(isHex64), ...(who.named ?? [])];
+  const people = new Set([...first, ...tagValues(parent, 'p').filter(isHex64)]);
+  for (const p of [...people].slice(0, Math.max(MOST_PEOPLE, new Set(first).size))) tags.push(['p', p]);
   return tags;
 }
 

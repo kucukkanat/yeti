@@ -1,9 +1,12 @@
 import { sealedStorage } from '@/nostr';
+import { toast } from '@/ui';
 import type { Named } from './mentions';
 
 export interface Draft {
   text: string;
   named: Named;
+  /** The reply it answers, when that is not the note the draft belongs to. */
+  to?: string;
   at: number;
 }
 /** What a draft belongs to: a new note, or a reply to or quote of one. */
@@ -19,3 +22,19 @@ export const drafts = {
   save: (account: string, key: string, d: Omit<Draft, 'at'>) => sealedStorage.put(account, key, { ...d, at: Date.now() } satisfies Draft),
   clear: (account: string, key: string) => sealedStorage.remove(account, key),
 };
+
+/** A signer on another device can take its time. The words are safe meanwhile; say what is being waited for. */
+export async function signing<T>(job: Promise<T>): Promise<T> {
+  let told = false;
+  const t = setTimeout(() => {
+    told = true;
+    toast('Waiting for your signer to approve', { ms: 65000 });
+  }, 1500);
+  try {
+    const r = await job;
+    if (told) toast('Sent');
+    return r;
+  } finally {
+    clearTimeout(t);
+  }
+}

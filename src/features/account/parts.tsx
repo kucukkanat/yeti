@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { authorColor, Avatar, Icon, Mascot, Pressable, Spinner, toast, toastError, type MascotPose } from '@/ui';
 import { calm, haptic, hop, move } from '@/ui/motion';
 import css from './account.module.css';
+import { pickFile, profilePicture } from './photo.ts';
 
 export async function copy(text: string, done = 'Copied') {
   try {
@@ -167,7 +168,7 @@ export function PhotoButton({ pubkey, size, picture, onPicked }: { pubkey: strin
     if (preview && img.current) void move(img.current).set({ scale: 0.7, y: -30 }).to({ scale: 1, y: 0 }, { spring: 'bouncy' });
   }, [preview]);
   const pick = async () => {
-    const { pickFile, profilePicture } = await import('./photo.ts');
+    // Straight from the tap: after waiting for anything Safari does not open the picker.
     const file = await pickFile('image/*');
     if (!file) return;
     setBusy(true);

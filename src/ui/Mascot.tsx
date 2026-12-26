@@ -14,6 +14,21 @@ const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebr
 const sheets = new Map<Clip, Promise<ImageBitmap>>();
 /** A decoded clip takes about 30 MB, so only the current one and the one it flows into stay. */
 const KEEP = 2;
+/** How many yetis are drawing from a clip. One that is no longer kept is freed as soon as nobody is. */
+const users = new Map<ImageBitmap, number>();
+const dropped = new WeakSet<ImageBitmap>();
+/** Safari does not see how much memory waits for its garbage collector, and closes the page when it runs out. */
+const tidy = (i: ImageBitmap) => {
+  if (dropped.has(i) && !users.has(i)) i.close();
+};
+const take = (i: ImageBitmap) => users.set(i, (users.get(i) ?? 0) + 1);
+const give = (i: ImageBitmap | undefined) => {
+  if (!i) return;
+  const n = (users.get(i) ?? 1) - 1;
+  if (n) users.set(i, n);
+  else users.delete(i);
+  tidy(i);
+};
 async function load(clip: Clip): Promise<ImageBitmap> {
   const r = await fetch(`${import.meta.env.BASE_URL}mascot/${clip}.webp`);
   if (!r.ok) throw new Error(String(r.status));
@@ -27,7 +42,11 @@ function sheet(clip: Clip): Promise<ImageBitmap> {
   sheets.delete(clip);
   sheets.set(clip, s);
   s.catch(() => sheets.delete(clip));
-  for (const old of sheets.keys()) if (sheets.size > KEEP) sheets.delete(old);
+  for (const [old, sheet] of sheets)
+    if (sheets.size > KEEP) {
+      sheets.delete(old);
+      void sheet.then((i) => (dropped.add(i), tidy(i)), () => undefined);
+    }
   return s;
 }
 /** The clip itself when it has been drawn, otherwise idle. */
@@ -89,7 +108,10 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       g.globalAlpha = mix;
       cell(img, clip, f);
       g.globalAlpha = 1;
-      if (mix === 1) before = undefined;
+      if (mix === 1) {
+        give(before?.img);
+        before = undefined;
+      }
     };
     const start = (wanted: Clip) => {
       const next = has(wanted);
@@ -97,7 +119,11 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       void sheet(next).then(
         (i) => {
           if (gone || mine !== asked) return;
-          if (img && shown >= 0) before = { img, clip, frame: shown, at: performance.now() };
+          take(i);
+          if (img && shown >= 0) {
+            give(before?.img);
+            before = { img, clip, frame: shown, at: performance.now() };
+          } else give(img);
           img = i;
           clip = next;
           began = performance.now();
@@ -157,7 +183,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     }, { threshold: [0, 0.02] });
     io.observe(el);
     document.addEventListener('visibilitychange', wake);
-    return () => { gone = true; cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
+    return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
   }, [pose, pull]);
 
   const last = useRef(react?.n);

@@ -72,8 +72,8 @@ function Opened({ pack }: { pack: Pack }) {
       <ActionSheet
         title={pack.title}
         actions={[
-          { label: 'Share pack', icon: 'share', run: () => void share() },
-          { label: 'Copy address', detail: 'For other apps', icon: 'copy', run: () => void copyAddress() },
+          { label: 'Share pack', icon: 'share', now: true, run: () => void share() },
+          { label: 'Copy address', detail: 'For other apps', icon: 'copy', now: true, run: () => void copyAddress() },
         ]}
       />,
       'Pack options',

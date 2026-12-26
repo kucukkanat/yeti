@@ -59,9 +59,20 @@ export class Database {
   private deletes = new Set<string>();
   private timer?: ReturnType<typeof setTimeout>;
   private loaded = new Set<string>();
+  /** Signed out here. Whatever was still at work for them must not write anything new. */
+  private left = new Set<string>();
 
   constructor(name: string) {
-    this.dbp = openDB<Schema>(name, 1, {
+    this.dbp = this.open(name);
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') void this.flush();
+      });
+  }
+  private open(name: string): Promise<IDBPDatabase<Schema> | null> {
+    return openDB<Schema>(name, 1, {
+      // iOS drops the connection of an app that was in the background for long. Without this nothing would be saved until a restart.
+      terminated: () => void (this.dbp = this.open(name)),
       upgrade(d) {
         const s = d.createObjectStore('events', { keyPath: 'id' });
         s.createIndex('kind', ['kind', 'at']);
@@ -72,10 +83,6 @@ export class Database {
         d.createObjectStore('kv');
       },
     }).catch(() => null);
-    if (typeof document !== 'undefined')
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'hidden') void this.flush();
-      });
   }
 
   save(event: NostrEvent, own: boolean) {
@@ -208,10 +215,33 @@ export class Database {
     return (await this.dbp)?.get('kv', key).catch(() => undefined) as Promise<T | undefined>;
   }
   async set(key: string, value: unknown): Promise<void> {
+    for (const p of this.left) if (key.includes(p)) return;
     await (await this.dbp)?.put('kv', value, key).catch(() => undefined);
   }
   async del(key: string): Promise<void> {
     await (await this.dbp)?.delete('kv', key).catch(() => undefined);
+  }
+
+  /** Someone who comes back may be written about again. */
+  welcome(pubkey: string) {
+    this.left.delete(pubkey);
+  }
+  /** After signing out: nothing stays that says who used this device. Their public notes become notes like any other. */
+  async forgetAccount(pubkey: string): Promise<void> {
+    this.left.add(pubkey);
+    await this.flush();
+    const db = await this.dbp;
+    if (!db) return;
+    try {
+      const kv = db.transaction('kv', 'readwrite');
+      for (const k of await kv.store.getAllKeys()) if (k.includes(pubkey)) void kv.store.delete(k);
+      await kv.done;
+      const tx = db.transaction('events', 'readwrite');
+      for (const r of await tx.store.index('own').getAll(1)) if (r.pubkey === pubkey) void tx.store.put({ ...r, own: 0 });
+      await tx.done;
+    } catch {
+      // Storage is blocked, so there is nothing in it either.
+    }
   }
 
   async jobs(): Promise<PublishJob[]> {

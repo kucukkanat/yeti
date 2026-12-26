@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { links, nav, useRoute } from '@/app';
-import { client, parseContent, parseEntity, useMe, useProfile, useThread, type NostrEvent } from '@/nostr';
+import { links, nav, Redirect, useRoute } from '@/app';
+import { client, parseContent, parseEntity, useMe, isHex64, useEvent, useProfile, useThread, type NostrEvent } from '@/nostr';
 import { longTime } from '@/lib/time';
-import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, Quotes, RichText, Screen, Sensitive, Spinner, toastError, useFeedMode } from '@/ui';
+import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, Quotes, RichText, Screen, Sensitive, Spinner, toastError, useFeedMode, useScreen } from '@/ui';
+import { draftKey, drafts, signing } from './drafts';
 import { ReplyItem } from './ReplyItem';
 import { useMentions } from './useMentions';
 import css from './thread.module.css';
 
 export default function ThreadScreen() {
   const { params, query } = useRoute<{ id: string }>();
-  const entity = parseEntity(params.id);
+  // A bare id on this address is a note; elsewhere it is a person.
+  const entity = isHex64(params.id) ? ({ type: 'event' as const, id: params.id, relays: [], author: undefined }) : parseEntity(params.id);
+  if (entity?.type === 'profile') return <Redirect to={links.profile(entity.pubkey)} />;
   if (entity?.type !== 'event')
     return (
       <Screen title="Note">
@@ -37,6 +40,61 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
   const to = target ?? focus;
   const { name } = useProfile(to?.pubkey ?? author ?? id);
   const mentions = useMentions(text, setText, () => foot.current?.querySelector('textarea') ?? null);
+
+  // Deleted from its own screen: nothing is left to look at.
+  const { close, active } = useScreen();
+  const held = useEvent(id);
+  const had = useRef(false);
+  useEffect(() => {
+    if (had.current && !held && active) close();
+    had.current = !!held;
+  }, [held, active, close]);
+
+  // What was typed comes back after a reload or a refused signature.
+  const key = draftKey({ reply: id });
+  const { named, setNamed } = mentions;
+  const [wanted, setWanted] = useState<string>();
+  const latest = useRef({ text, named, to: target?.id, sending: false });
+  useEffect(() => {
+    Object.assign(latest.current, { text, named, to: target?.id });
+  });
+  useEffect(() => {
+    if (!me) return;
+    let live = true;
+    let ready = false;
+    const now = latest.current;
+    let saved = '';
+    void drafts
+      .load(me, key)
+      .then((d) => {
+        if (!live || !d?.text || now.text) return;
+        saved = d.text;
+        now.text = d.text;
+        setText(d.text);
+        setNamed(d.named);
+        setWanted(d.to);
+      })
+      .catch(() => undefined)
+      .finally(() => (ready = true));
+    const save = () => {
+      if (!ready || now.sending || now.text === saved) return;
+      saved = now.text;
+      void (now.text.trim() ? drafts.save(me, key, { text: now.text, named: now.named, ...(now.to ? { to: now.to } : {}) }) : drafts.clear(me, key)).catch(() => undefined);
+    };
+    const timer = setInterval(save, 600);
+    document.addEventListener('visibilitychange', save);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', save);
+      save();
+    };
+  }, [me, key, setNamed]);
+  const answered = wanted && !target ? replies.find((r) => r.event.id === wanted)?.event : undefined;
+  if (answered) {
+    setTarget(answered);
+    setWanted(undefined);
+  }
 
   const input = () => foot.current?.querySelector<HTMLTextAreaElement>('textarea');
   const loaded = !!focus;
@@ -108,19 +166,29 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
     });
   }, []);
   const send = () => {
-    if (!to) return;
+    if (!to || !me) return;
     const content = mentions.encode(text);
     sentFrom.current = input()?.getBoundingClientRect();
     haptic();
     const old = { text, target };
     setText('');
     setTarget(undefined);
-    client.actions.post({ content, replyTo: to }).catch((e: unknown) => {
-      // Back into the box, nothing lost.
-      setText(old.text);
-      setTarget(old.target);
-      toastError(e);
-    });
+    // Until it is signed, the draft is the only copy.
+    latest.current.sending = true;
+    const safe = drafts.save(me, key, { text: old.text, named, ...(old.target ? { to: old.target.id } : {}) }).catch(() => undefined);
+    signing(client.actions.post({ content, replyTo: to }))
+      .then(
+        () => safe.then(() => drafts.clear(me, key)).catch(() => undefined),
+        (e: unknown) => {
+          // Back into the box, nothing lost, unless something new is being written there.
+          if (!latest.current.text) {
+            setText(old.text);
+            setTarget(old.target);
+          }
+          toastError(e);
+        },
+      )
+      .finally(() => (latest.current.sending = false));
   };
 
   const content = focus && parseContent(focus);

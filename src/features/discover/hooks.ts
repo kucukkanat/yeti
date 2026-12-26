@@ -161,16 +161,27 @@ export function useSearch(input: string, ideas: Pick<Ideas, 'topics' | 'friends'
   }, [address]);
 
   const status = text.length < 2 ? 'done' : remote.text === text ? remote.status : 'searching';
+  // Answers about addresses arrive one by one, and move people up and down. Once a finger is on the list it stays put.
+  const checked = useStore(client.addresses.version);
+  const muted = useStore(client.actions.muteVersion);
+  const [held, setHeld] = useState<{ text: string; checked: number; follows: ReadonlySet<string> }>();
+  useEffect(() => {
+    const hold = () => setHeld((h) => (h?.text === text ? h : { text, checked: client.addresses.version.get(), follows }));
+    addEventListener('pointerdown', hold, { passive: true });
+    return () => removeEventListener('pointerdown', hold);
+  }, [text, follows]);
+  const verdicts = held?.text === text ? held.checked : checked;
+  const followed = held?.text === text ? held.follows : follows;
   const found = useMemo(() => {
-    void version;
+    void [version, verdicts, muted];
     if (!text) return { people: [], notes: [] };
-    const { isMuted } = client.actions;
+    const { isMuted, isHidden } = client.actions;
     const rank = remote.text === text ? remote.rank : new Map<string, number>();
     return {
-      people: rankPeople(client.store.query({ kinds: [Kind.Profile] }), text, follows, ideas.friends, rank).filter((p) => !isMuted(p)),
-      notes: text.length < 2 ? [] : pickNotes(client.store.query({ kinds: [Kind.Note] }), text, isMuted),
+      people: rankPeople(client.store.query({ kinds: [Kind.Profile] }), text, { follows: followed, friends: ideas.friends, remote: rank, verdict: (p, a) => client.addresses.verdict(p, a) }).filter((p) => !isMuted(p)),
+      notes: text.length < 2 ? [] : pickNotes(client.store.query({ kinds: [Kind.Note] }), text, isHidden),
     };
-  }, [text, version, remote, follows, ideas.friends]);
+  }, [text, version, verdicts, muted, remote, followed, ideas.friends]);
   const matches = text ? matchTopics(text, ideas.topics) : [];
   const echo = query.type === 'topic' ? undefined : matches.find((t) => isEcho(t, ideas.topics))?.tag;
   return {

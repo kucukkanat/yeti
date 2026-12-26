@@ -15,7 +15,8 @@ export function trackKeyboard() {
       document.documentElement.style.setProperty('--kb', `${kb}px`);
       document.documentElement.toggleAttribute('data-keyboard', kb > 0);
     }
-    if (kb && vv.offsetTop > 0) window.scrollTo(0, 0);
+    // Also once it has gone: iOS 26 can leave the page pushed up a little.
+    if (vv.scale <= 1.05 && vv.offsetTop > 0) window.scrollTo(0, 0);
   };
   vv.addEventListener('resize', update);
   vv.addEventListener('scroll', update);
@@ -25,5 +26,7 @@ export function trackKeyboard() {
 /** Status bar and browser toolbar colour. */
 export function setThemeColor(color: string) {
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta && meta.getAttribute('content') !== color) meta.setAttribute('content', color);
+  if (!meta || meta.getAttribute('content') === color) return;
+  meta.setAttribute('content', color);
+  document.documentElement.style.setProperty('--edge', color);
 }

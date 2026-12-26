@@ -137,6 +137,8 @@ export function parseContent(event: Pick<NostrEvent, 'content' | 'tags'>): Parse
   const src = event.content
     .slice(0, 40000)
     .replace(/\r\n?/g, '\n')
+    // Direction overrides can make one word look like another. Text finds its own direction without them.
+    .replace(/[\u202a-\u202e\u2066-\u2069]/g, '')
     // Stacked accents that climb over the lines above.
     .replace(/(\p{M}{4})\p{M}+/gu, '$1')
     // Signs of Markdown, which short notes do not use.

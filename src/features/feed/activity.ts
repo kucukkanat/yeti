@@ -1,4 +1,4 @@
-import { isHex64, Kind, tagValue, tagValues, type NostrEvent } from '@/nostr/types';
+import { Kind, reactionTarget, tagValue, tagValues, type NostrEvent } from '@/nostr/types';
 import { parseEntity } from '@/nostr/entities';
 import { isReply, threadRefs } from '@/nostr/threads';
 
@@ -20,9 +20,10 @@ export interface ActivityContext {
   me: string;
   get(id: string): NostrEvent | undefined;
   muted(pubkey: string): boolean;
+  /** Hidden for what it says: a muted word, topic or conversation. */
+  hidden?(e: NostrEvent): boolean;
 }
 
-const lastE = (e: NostrEvent) => e.tags.findLast((t) => t[0] === 'e' && isHex64(t[1]))?.[1];
 const mentions = (content: string, me: string) => {
   for (const m of content.matchAll(/(?:nostr:)?(?:npub|nprofile)1[02-9ac-hj-np-z]{20,}/gi)) {
     const e = parseEntity(m[0]);
@@ -46,14 +47,14 @@ export function buildActivity(events: NostrEvent[], followers: Record<string, nu
   const out: Entry[] = [];
   const groups = new Map<string, Entry>();
   for (const e of [...events].sort((a, b) => b.created_at - a.created_at)) {
-    if (e.pubkey === me || muted(e.pubkey)) continue;
+    if (e.pubkey === me || muted(e.pubkey) || ctx.hidden?.(e)) continue;
     if (e.kind === Kind.Note) {
       out.push({ key: e.id, what: meaning(e, ctx), people: [e.pubkey], at: e.created_at, note: e, words: e });
       continue;
     }
     const like = e.kind === Kind.Reaction;
     if (like ? e.content === '-' : e.kind !== Kind.Repost && e.kind !== Kind.GenericRepost) continue;
-    const id = like ? lastE(e) : tagValue(e, 'e');
+    const id = like ? reactionTarget(e) : tagValue(e, 'e');
     if (!id) continue;
     const target = get(id);
     // Reactions tag everyone in the conversation; only those to my own notes are for me.

@@ -142,6 +142,8 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 
 **Keyboard.** `--kb` is the height of the keyboard and `[data-keyboard]` is set on `<html>` while it is open. `Screen` already uses it. iOS only opens the keyboard when focus happens inside the tap itself, so an input on a screen that has just been pushed may need a second tap there.
 
+**Safari.** Give every scroller its own `touch-action`: inside a scroller, what the elements around it allow no longer counts. Copying, sharing and file pickers must start in the tap itself, before any `await`; in an `ActionSheet` mark such actions `now`. A button that should leave the keyboard up needs `preventDefault` on both pointerdown and mousedown. `tests/e2e/iphone.e2e.ts` imitates what Chromium can of this.
+
 ## Data (`@/nostr`)
 
 All events in the store are verified. Treat their content as hostile anyway: render through `RichText`, `cleanLine(text, max)` for single-line strings, and `safeUrl(url)` before any href or src.
@@ -184,9 +186,16 @@ Always change replaceable lists through `editList` or a method built on it, and 
 - The person's write relays are looked up first, then asked together with the defaults and indexers. While a live subscription on all of them is up to date, no question is needed.
 - "No such list" counts only when every write relay has really answered. With only a local copy, most of them must have. Otherwise the edit is refused with a message that names who did not answer.
 - The version being replaced is kept on the device (last three).
+- Tabs take turns (`src/lib/locks.ts`), and each starts from what the last one wrote.
 - An action belongs to the account that started it. It stops if another account is in use by the time it could be signed.
 
 Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not the same as empty.
+
+**Hiding.** Ask `client.actions.isHidden(note)` (`useIsHidden(note)`), not only `isMuted(pubkey)`: a mute list also holds words, topics and conversations, and a part that only its owner can read (`src/nostr/mutes.ts`). That part is opened once per version, kept in encrypted storage, and never changed from here.
+
+**Addresses.** Anyone can claim any address (NIP-05). Show the one from `useVerifiedAddress(profile, rowRef?)`, never `profile.address`: it stays empty until the website has confirmed it. Lists pass the element, so that only rows in view are checked.
+
+**Signing out** deletes every entry of `client.db` with the person's pubkey in its key. Put it there for anything that belongs to an account.
 
 **Session**, on `client.session`: `createAccount()`, `importSecret(nsec)`, `importBackup(ncryptsec, password)`, `addExternal(signer, data)`, `switchTo(pubkey)`, `signOut()`, `exportBackup(password)`, `exportSecret()`, `markBackedUp()`, `signer()`. NIP-49 takes a second or two; show progress. For a browser extension: `openSigner()` from `@/nostr/signers/nip07`, then `addExternal`.
 

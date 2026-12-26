@@ -150,6 +150,17 @@ export class OwnLists {
     return store.replaceable(kind, me);
   }
 
+  /**
+   * What another tab has just written may not have come back from a connection yet. It is only added to what we know;
+   * latest() still has to be sure about the connections.
+   */
+  async catchUp(kind: number, me: string): Promise<void> {
+    const head = await this.client.db.get<NostrEvent>(headKey(me, kind));
+    if (head?.kind === kind && head.pubkey === me) this.client.store.add(head);
+  }
+  /** Leaves the version just written for the other tabs. */
+  pass = (event: NostrEvent): Promise<void> => this.client.db.set(headKey(event.pubkey, event.kind), event);
+
   /** Keeps the version that is about to be replaced. These are public lists, so they may lie next to the feed. */
   async keep(old: NostrEvent): Promise<void> {
     const key = backupKey(old.pubkey, old.kind);
@@ -163,6 +174,7 @@ export class OwnLists {
   }
 }
 
+const headKey = (pubkey: string, kind: number) => `list-head:${pubkey}:${kind}`;
 const backupKey = (pubkey: string, kind: number) => `list-backup:${pubkey}:${kind}`;
 const cannotTell = (silent: string[]) => {
   const names = silent.map((u) => u.replace(/^wss?:\/\//, ''));

@@ -14,7 +14,7 @@ import type { Signer } from './types.ts';
  */
 const KIND = 24133;
 /** Everything the app publishes, so a signer can ask its owner once instead of for every note. */
-const PERMISSIONS = [...[0, 1, 3, 5, 6, 7, 13, 10000, 10002, 10050, 10063, 22242, 24242, 27235].map((k) => `sign_event:${k}`), 'nip44_encrypt', 'nip44_decrypt'].join(',');
+const PERMISSIONS = [...[0, 1, 3, 5, 6, 7, 13, 10000, 10002, 10050, 10063, 22242, 24242, 27235].map((k) => `sign_event:${k}`), 'nip44_encrypt', 'nip44_decrypt', 'nip04_decrypt'].join(',');
 
 export interface RemoteOptions {
   /** The signer wants its owner to visit this page first. */
@@ -193,6 +193,11 @@ function remoteSigner(channel: Channel, pubkey: string): Signer {
       await Promise.all([work(), work(), work(), work()]);
       return out;
     },
+    decrypt04: (peer, payload) =>
+      channel.request('nip04_decrypt', [peer, payload]).catch((e: unknown) => {
+        if (e instanceof Refused) return null;
+        throw e;
+      }),
     close: () => channel.close(),
   };
 }

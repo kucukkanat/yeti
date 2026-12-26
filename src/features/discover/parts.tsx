@@ -1,6 +1,6 @@
 import { memo, useRef, type CSSProperties } from 'react';
 import { links } from '@/app';
-import { cleanLine, client, useContacts, useProfile } from '@/nostr';
+import { cleanLine, client, useContacts, useProfile, useVerifiedAddress } from '@/nostr';
 import { Avatar, authorColor, burst, Button, FollowButton, haptic, hop, Icon, Link, move, toast, toastError } from '@/ui';
 import css from './discover.module.css';
 import type { Pack, TopicIdea } from './suggest.ts';
@@ -11,9 +11,12 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 export const PersonRow = memo(function PersonRow({ pubkey, friends = 0 }: { pubkey: string; friends?: number }) {
   const p = useProfile(pubkey);
   const about = cleanLine(p.about, 90);
-  const sub = friends >= 2 ? `Followed by ${friends} people you follow` : about || p.address || '';
+  const row = useRef<HTMLDivElement>(null);
+  // The address comes first: names and descriptions can be copied, a confirmed address cannot.
+  const address = useVerifiedAddress(p, row);
+  const sub = friends >= 2 ? `Followed by ${friends} people you follow` : (address ?? about);
   return (
-    <div className={css['person']} data-person="">
+    <div ref={row} className={css['person']} data-person="">
       <Link to={links.profile(pubkey)} className={css['personLink']}>
         <span data-face="">
           <Avatar pubkey={pubkey} size={44} />

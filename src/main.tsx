@@ -19,6 +19,9 @@ async function start() {
   void loadFont(prefs.get().feedMode);
   prefs.subscribe(() => void loadFont(prefs.get().feedMode));
   trackKeyboard();
+  // Only iOS has this property. Its status bar lies on top of the app there, with white signs.
+  const homeScreen = (navigator as { standalone?: boolean }).standalone === true;
+  document.documentElement.toggleAttribute('data-white-clock', homeScreen);
   installPress();
   // Safari only applies :active styles when a touch listener exists.
   document.addEventListener('touchstart', () => undefined, { passive: true });
@@ -30,6 +33,8 @@ async function start() {
     // Private messages say so themselves, next to the message. Notes go back into the composer.
     if (e.kind !== 1059 && e.kind !== 1) toast('That could not be sent. Check your connections in settings.');
   };
+  // Accounts from before this was asked, or asked in vain. iOS decides anew, and without a question.
+  if (homeScreen && client.session.pubkey) void navigator.storage?.persist?.().catch(() => false);
   nav.start(navConfig);
   createRoot(document.getElementById('root')!).render(<Shell />);
   registerServiceWorker();

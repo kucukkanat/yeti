@@ -150,8 +150,11 @@ export async function prepareVideo(file: Blob): Promise<Prepared> {
     const ready = await new Promise<boolean>((resolve) => {
       v.onloadeddata = () => resolve(true);
       v.onerror = () => resolve(false);
+      // iPhones may not fetch a frame before someone presses play. Size is enough; then there is no preview blur.
+      v.onloadedmetadata = () => setTimeout(() => resolve(true), 1500);
       setTimeout(() => resolve(v.readyState >= 1), 5000);
     });
+    v.onloadedmetadata = null;
     if (!ready || !v.videoWidth) throw new Error('That video cannot be played here. Try another one.');
     const [width, height] = [v.videoWidth, v.videoHeight];
     const blurhash = v.readyState >= 2 ? hash(v, width, height) : undefined;

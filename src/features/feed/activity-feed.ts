@@ -85,7 +85,7 @@ export class ActivityFeed {
       const { client, me } = this;
       const events = client.store.query({ kinds: KINDS, '#p': [me] });
       const real = Object.fromEntries(Object.entries(this.followers).filter(([, at]) => at));
-      const entries = buildActivity(events, real, { me, get: client.store.get, muted: client.actions.isMuted });
+      const entries = buildActivity(events, real, { me, get: client.store.get, muted: client.actions.isMuted, hidden: client.actions.isHidden });
       for (const e of entries) if (!e.words && e.note) client.needEvent(e.note.id, [], me);
       // The notes that were liked may still be on their way.
       const missing = entries.find((e) => !e.words && e.note);

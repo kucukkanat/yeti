@@ -1,4 +1,4 @@
-import { useId, type ButtonHTMLAttributes, type InputHTMLAttributes, type MouseEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
+import { useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type MouseEvent, type ReactNode, type Ref, type TextareaHTMLAttributes } from 'react';
 import { href } from '../lib/base.ts';
 import css from './controls.module.css';
 import { Icon } from './Icon.tsx';
@@ -79,6 +79,14 @@ export function TextArea({ label, hint, error, className, ...p }: TextareaHTMLAt
 /** Growing input with a round send button. Give it to Screen as `footer`; it rides on the keyboard. */
 export function InputBar({ value, onChange, onSend, label, placeholder, sendLabel = 'Send', before }: { value: string; onChange(v: string): void; onSend(): void; label: string; placeholder?: string; sendLabel?: string; before?: ReactNode }) {
   const ready = value.trim().length > 0;
+  const field = useRef<HTMLTextAreaElement>(null);
+  // Before 26.2 Safari does not know field-sizing, and the text would stay on one line.
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el || CSS.supports?.('field-sizing', 'content')) return;
+    el.style.height = 'auto';
+    if (value) el.style.height = `${el.scrollHeight}px`;
+  }, [value]);
   return (
     <form
       className={css['bar']}
@@ -89,6 +97,7 @@ export function InputBar({ value, onChange, onSend, label, placeholder, sendLabe
     >
       {before}
       <textarea
+        ref={field}
         rows={1}
         className={cx(css['field'], css['barInput'])}
         aria-label={label}
@@ -104,7 +113,7 @@ export function InputBar({ value, onChange, onSend, label, placeholder, sendLabe
         }}
       />
       {/* Keeping the press from moving focus keeps the keyboard up between messages. */}
-      <Pressable type="submit" aria-label={sendLabel} disabled={!ready} className={css['barSend']} onPointerDown={(e) => e.preventDefault()}>
+      <Pressable type="submit" aria-label={sendLabel} disabled={!ready} className={css['barSend']} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
         <Icon name="send" size={22} stroke={2.2} />
       </Pressable>
     </form>

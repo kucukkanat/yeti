@@ -144,7 +144,13 @@ export class Relay {
    * from the newest event seen.
    */
   refresh() {
-    if (this.status === 'open' && (this.subs.size || this.pending.size)) this.ws?.close();
+    if (this.status === 'open' && (this.subs.size || this.pending.size)) {
+      // Not waiting for the goodbye: a dead socket takes its time to answer.
+      const { ws } = this;
+      this.ws = undefined;
+      ws?.close();
+      this.dropped(true);
+    }
     this.wake(true);
   }
 

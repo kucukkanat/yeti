@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { client, Kind, nprofile, parseProfile, useContacts, type Profile } from '@/nostr';
+import { client, Kind, nprofile, npub, parseProfile, useContacts, type Profile } from '@/nostr';
 import { Avatar, move, Pressable } from '@/ui';
 import css from './compose.module.css';
 import { encodeMentions, findPeople, insertMention, mentionAt, type Named } from './mentions';
@@ -76,7 +76,10 @@ function Strip({ people, onPick }: { people: Profile[]; onPick(p: Profile): void
         // Keep focus in the text, so the keyboard stays up.
         <Pressable key={p.pubkey} role="option" aria-selected={false} className={css['person']} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(p)}>
           <Avatar pubkey={p.pubkey} size={30} />
-          <span>{p.name}</span>
+          <span>
+            {p.name}
+            {people.some((q) => q !== p && q.name === p.name) && <small>{npub(p.pubkey).slice(-4)}</small>}
+          </span>
         </Pressable>
       ))}
     </div>

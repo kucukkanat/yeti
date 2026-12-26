@@ -1,11 +1,13 @@
 import { createStore } from '../lib/store.ts';
 import { nowSeconds } from '../lib/time.ts';
 import type { NostrClient } from './client.ts';
+import { exclusive } from '../lib/locks.ts';
+import { mutedContent, muteRules, PrivateMutes } from './mutes.ts';
 import { parseEntity } from './entities.ts';
-import { replyTags } from './threads.ts';
+import { replyTags, threadRefs } from './threads.ts';
 import type { Signer } from './signers/types.ts';
 import type { EventTemplate, NostrEvent } from './types.ts';
-import { isHex64, isReplaceable, Kind, tagValue, tagValues } from './types.ts';
+import { isHex64, isReplaceable, Kind, reactionTarget, tagValue, tagValues } from './types.ts';
 
 export interface NoteDraft {
   content: string;
@@ -23,14 +25,18 @@ export type ProfileFields = Partial<Record<'name' | 'display_name' | 'about' | '
 export class Actions {
   /** Wanted state of toggles that are not signed yet: `like:<id>`, `repost:<id>`, `follow:<pubkey>`, `mute:<pubkey>`. */
   readonly overlay = createStore<Readonly<Record<string, boolean>>>({});
-  /** Bumps when the set of muted people changes. */
+  /** Bumps when what is muted changes: people, words, topics or conversations. */
   readonly muteVersion = createStore(0);
   private muted = new Set<string>();
+  private rules = muteRules([]);
+  private judged = new WeakMap<NostrEvent, boolean>();
+  private readonly privateMutes: PrivateMutes;
   /** One edit at a time per account and kind. */
   private locks = new Map<string, Promise<unknown>>();
   private contactsCache = new WeakMap<NostrEvent, string[]>();
 
   constructor(private readonly client: NostrClient) {
+    this.privateMutes = new PrivateMutes(client, () => this.computeMutes());
     let off: (() => void) | undefined;
     let who = client.session.pubkey;
     const follow = () => {
@@ -98,14 +104,19 @@ export class Actions {
   post({ content, replyTo, quote, imeta = [] }: NoteDraft): Promise<NostrEvent> {
     const tags: string[][] = [];
     const hint = (id: string) => this.client.store.seenOn(id)[0];
-    if (replyTo) tags.push(...replyTags(replyTo, hint));
+    const named: string[] = [];
+    for (const m of content.matchAll(/nostr:(?:npub|nprofile)1[02-9ac-hj-np-z]+/gi)) {
+      const e = parseEntity(m[0]);
+      if (e?.type === 'profile') named.push(e.pubkey);
+    }
+    if (replyTo) {
+      const { root } = threadRefs(replyTo);
+      tags.push(...replyTags(replyTo, hint, { root: root && (root.author ?? this.client.store.get(root.id)?.pubkey), named }));
+    }
     if (quote) tags.push(['q', quote.id, hint(quote.id) ?? '', quote.pubkey]);
     const people = new Set(tagValues({ tags }, 'p'));
     if (quote) people.add(quote.pubkey);
-    for (const m of content.matchAll(/nostr:(?:npub|nprofile)1[02-9ac-hj-np-z]+/gi)) {
-      const e = parseEntity(m[0]);
-      if (e?.type === 'profile') people.add(e.pubkey);
-    }
+    for (const p of named) people.add(p);
     const fixed = new Set(tagValues({ tags }, 'p'));
     for (const p of people) if (!fixed.has(p)) tags.push(['p', p]);
     for (const m of content.matchAll(/(?:^|[^\p{L}\p{N}_/&])#([\p{L}\p{N}_]+)/gu)) {
@@ -141,7 +152,8 @@ export class Actions {
 
   setLiked(note: NostrEvent, on: boolean): Promise<void> {
     return this.toggle(`like:${note.id}`, on, async (want, me, as) => {
-      const existing = this.mine([Kind.Reaction], note.id, me);
+      // Older apps name the whole conversation in a reaction: one to a reply also mentions the first note. "-" is a dislike.
+      const existing = this.mine([Kind.Reaction], note.id, me).filter((e) => reactionTarget(e) === note.id && e.content !== '-');
       if (want && !existing.length)
         await this.publish({ kind: Kind.Reaction, content: '+', tags: [['e', note.id, this.client.store.seenOn(note.id)[0] ?? '', note.pubkey], ['p', note.pubkey], ['k', String(note.kind)]] }, { as });
       if (!want && existing.length) await this.remove(existing, as);
@@ -181,17 +193,30 @@ export class Actions {
     return o ?? (!!me && this.contactsOf(me).includes(pubkey));
   }
   isMuted = (pubkey: string) => this.muted.has(pubkey);
+  /** Hidden because of who wrote it, or for a muted word, topic or conversation in it. Never one's own. */
+  isHidden = (e: NostrEvent): boolean => {
+    if (this.muted.has(e.pubkey)) return true;
+    if (e.pubkey === this.client.session.pubkey) return false;
+    let hit = this.judged.get(e);
+    if (hit === undefined) this.judged.set(e, (hit = mutedContent(e, this.rules)));
+    return hit;
+  };
 
   private computeMutes() {
     const me = this.client.session.pubkey;
     const e = me ? this.client.store.replaceable(Kind.Mutes, me) : undefined;
-    const next = new Set(e ? tagValues(e, 'p') : []);
+    // The private part first: it can only be read later, and calls back here.
+    this.privateMutes.follow(me, e?.content ?? '');
+    const rules = muteRules([...(e?.tags ?? []), ...this.privateMutes.tags]);
+    const next = new Set(rules.people);
     for (const [k, v] of Object.entries(this.overlay.get())) {
       if (!k.startsWith('mute:')) continue;
       if (v) next.add(k.slice(5));
       else next.delete(k.slice(5));
     }
-    if (next.size === this.muted.size && [...next].every((p) => this.muted.has(p))) return;
+    if (rules.key === this.rules.key && next.size === this.muted.size && [...next].every((p) => this.muted.has(p))) return;
+    if (rules.key !== this.rules.key) this.judged = new WeakMap();
+    this.rules = rules;
     this.muted = next;
     this.muteVersion.set((v) => v + 1);
   }
@@ -202,7 +227,9 @@ export class Actions {
   unfollow(pubkeys: string[]): Promise<void> {
     return this.editPeople(Kind.Contacts, 'follow', pubkeys, false);
   }
-  setMuted(pubkey: string, on: boolean): Promise<void> {
+  async setMuted(pubkey: string, on: boolean): Promise<void> {
+    // That part belongs to the app that wrote it and is never changed here.
+    if (!on && this.privateMutes.tags.some((t) => t[0] === 'p' && t[1] === pubkey)) throw new Error('You muted them privately in another app. Unmute them there.');
     return this.editPeople(Kind.Mutes, 'mute', [pubkey], on);
   }
   private async editPeople(kind: number, prefix: string, pubkeys: string[], on: boolean) {
@@ -239,14 +266,18 @@ export class Actions {
     const lock = `${me}:${kind}`;
     const run = (this.locks.get(lock) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(async () => {
+      .then(() => exclusive(`${this.client.config.storage}:list:${lock}`, async () => {
         const as = await signer;
         this.stillActive(me);
+        await this.client.own.catchUp(kind, me);
         const current = await this.client.own.latest(kind, me);
         this.stillActive(me);
         const next = change(current);
-        return next && this.publish({ kind, ...next }, { as });
-      });
+        const done = next && (await this.publish({ kind, ...next }, { as }));
+        // Before another tab gets its turn.
+        if (done) await this.client.own.pass(done);
+        return done;
+      }));
     this.locks.set(lock, run);
     return run;
   }
