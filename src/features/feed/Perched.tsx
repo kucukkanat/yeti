@@ -1,9 +1,11 @@
 import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useEvent, type TimelineItem, type TimelineState } from '@/nostr';
-import { calm, EmptyState, hop, Mascot, move, NoteRow, Spinner, wobble } from '@/ui';
+import { calm, EmptyState, move, NoteRow, Spinner } from '@/ui';
 import { keepPlace, type RowLayout } from './layout';
+import { flyPage, takeBook } from './pages';
 import css from './perched.module.css';
 import { takeLanding, type FeedView, type Place } from './place';
+import { Reader, useReader } from './Reader';
 import { useCardGestures, type CardGestures } from './useCardGestures';
 import { useStretchPull } from './useStretchPull';
 
@@ -14,21 +16,19 @@ interface Props {
   ref: Ref<FeedView>;
   onCurrent(item: TimelineItem | undefined, index: number): void;
   onMore(): void;
+  /** Asks the servers. What is new stays out of `state` until `reveal`. */
   refresh(): Promise<number>;
+  reveal(): void;
   gestures: CardGestures;
   /** Buttons in the header: new notes and the mode switch. Drawn twice, in the large header and in the small bar. */
   tools: ReactNode;
 }
 const OVERSCAN = 500;
-/** Time between two jumps of the yeti while the servers are asked. */
-const JUMP = 460;
-/** From taking off to landing on the title. */
-const AIR = 150;
 /** How far his feet reach below the top of the title's box, down to its letters. */
 const STAND = 9;
 
 /** The list. Rows are virtual; only what is near the screen exists. */
-export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh, gestures, tools }: Props) {
+export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh, reveal, gestures, tools }: Props) {
   const { items } = state;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -36,14 +36,11 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   const list = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const yeti = useRef<HTMLDivElement>(null);
-  const words = useRef<HTMLSpanElement>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   /** The first picture needs only what can be seen; the rows around it follow. */
   const [near, setNear] = useState(true);
   useEffect(() => startTransition(() => setNear(false)), []);
   const [bar, setBar] = useState(false);
-  const [found, setFound] = useState<string | null>(null);
   const [top, setTop] = useState(0);
   /** The note chosen with the keyboard. */
   const [cursor, setCursor] = useState<string>();
@@ -115,6 +112,14 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     }
     if (before === ids) return;
     const rows = [...list.current!.querySelectorAll<HTMLElement>('[data-row]')];
+    // New rows get their real height now. Learned later, it would move the others in the middle of their slide.
+    let sized = false;
+    for (const row of rows) if (layout.measure(row.dataset['row']!, row.offsetHeight)) sized = true;
+    if (sized) {
+      layout.compute();
+      for (const row of rows) row.style.transform = `translate3d(0,${layout.top(row.dataset['row']!)!}px,0)`;
+      redraw();
+    }
     const atTop = v.y < 8;
     const keep = keepPlace(before, ids, anchor);
     let moved = 0;
@@ -122,7 +127,8 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
       const y = v.y - headerHeight() + v.drift;
       moved = correct(layout.top(keep)! - (keep === anchor ? v.gap : 0) - y);
     }
-    // Rows that changed place slide there; new ones drop in from above.
+    // Rows that changed place slide there; new ones drop in from above, or out of the yeti's book.
+    const book = takeBook();
     if (!calm() && before.length)
       for (const row of rows) {
         const id = row.dataset['row']!;
@@ -131,7 +137,8 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         if (!before.includes(id)) {
           if (atTop && ids.indexOf(id) < 6) {
             const mine = takeLanding(id);
-            void move(inner)
+            if (book) void flyPage(inner, book, ids.indexOf(id));
+            else void move(inner)
               .set(mine ? { y: -260, scale: 0.7, rotate: -5 } : { y: -36, opacity: 0 })
               .to({ y: 0, scale: 1, rotate: 0, opacity: 1 }, { spring: mine ? 'heavy' : 'snappy' });
           }
@@ -345,57 +352,30 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
     };
   }, []);
   useCardGestures(scroller, gestures);
-  // Pulling brings the yeti in from above, arms up, until he stands on the title. He jumps on it while the
-  // servers are asked, says how it went, and leaves through the top again.
-  const pulled = useRef<number | undefined>(undefined);
+  // Pulling brings the yeti in from above until he stands on the title. What he does there is in Reader.tsx.
   const floor = useRef(0);
-  const jumping = useRef<ReturnType<typeof setInterval>>(undefined);
-  const landing = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [reaction, setReaction] = useState<{ pose: 'happy' | 'shrug'; n: number }>({ pose: 'happy', n: 0 });
-  const rest = () => {
-    clearInterval(jumping.current);
-    clearTimeout(landing.current);
-  };
-  useEffect(() => rest, []);
-  useLayoutEffect(() => {
-    if (found && words.current) void move(words.current).set({ x: -18, scale: 0.7, opacity: 0 }).to({ x: 0, scale: 1, opacity: 1 }, { spring: 'bouncy' });
-  }, [found]);
-  /** The title gives under his feet. */
-  const land = () => {
-    if (title.current) void move(title.current).kick({ scaleY: -3.2 });
-  };
-  const jump = () => {
-    if (yeti.current) void hop(yeti.current, 1.1);
-    landing.current = setTimeout(land, AIR);
-  };
+  const { story, pulled, tell, clear } = useReader(reveal);
   useStretchPull(scroller, content, refresh, {
     stretch: (p) => {
       // The space above the title differs between phones.
       if (pulled.current === undefined) floor.current = (parseFloat(getComputedStyle(header.current!).paddingTop) || 0) + STAND;
       pulled.current = p;
-      if (found) setFound(null);
+      clear();
       if (stage.current) move(stage.current).set({ y: Math.min(1, p) * floor.current });
-      if (yeti.current) move(yeti.current).set({ y: 0, scaleY: 1 + Math.max(0, p - 1) * 0.12 });
     },
     release: (yes) => {
+      if (!yes) return;
       pulled.current = undefined;
-      if (!yes) return void (yeti.current && move(yeti.current).to({ scaleY: 1 }));
       if (stage.current) void move(stage.current).to({ y: floor.current });
-      rest();
-      if (calm()) return;
-      jump();
-      jumping.current = setInterval(jump, JUMP);
     },
-    result: (n) => {
-      clearInterval(jumping.current);
-      setFound(n ? `${n} new` : 'Nothing new yet');
-      setReaction((r) => ({ pose: n ? 'happy' : 'shrug', n: r.n + 1 }));
-      if (!n && yeti.current) void wobble(yeti.current);
-    },
+    result: tell,
     leave: () => {
       if (stage.current) void move(stage.current).to({ y: 0 }, { spring: 'gentle' });
     },
-    settled: () => setFound(null),
+    settled: () => {
+      pulled.current = undefined;
+      clear();
+    },
   });
 
   return (
@@ -408,12 +388,7 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
         <div ref={content}>
           <header ref={header} className={css['header']} data-part="header">
             <div ref={stage} className={css['stage']}>
-              <div ref={yeti} className={css['yeti']}>
-                <Mascot size={104} pull={pulled} react={reaction} pokeable={false} />
-              </div>
-              <span role="status" className={css['found']}>
-                <span ref={words}>{found}</span>
-              </span>
+              <Reader story={story} size={104} />
             </div>
             <div className={css['title']} data-away={bar ? '' : undefined}>
               <h1 ref={title} aria-hidden="true">Following</h1>

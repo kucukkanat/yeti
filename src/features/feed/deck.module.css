@@ -180,18 +180,24 @@
   bottom: 100%;
   left: 0;
   right: 0;
-  height: 190px;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 14px;
+  height: calc(190px + var(--safe-top));
   color: #f1f4ff;
   overflow: hidden;
 }
-.found {
-  align-self: flex-end;
-  padding-bottom: 30px;
-  font-weight: 800;
+.reader {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding-top: var(--safe-top);
+  /* Clear of the button in the corner. */
+  padding-right: 48px;
+}
+/* Still a page in the air. */
+.lift[data-page] {
+  border-radius: 40px;
+  overflow: hidden;
+  box-shadow: 0 20px 60px rgb(7 11 28 / 0.45);
 }
 
 /* Without movement nothing slides into place: only the card being read makes room for the status bar. */

@@ -26,11 +26,19 @@ export default function HomeScreen() {
   usePrefs();
   const options = useMemo(() => (me && ready ? { filter: { kinds: [1, 6, 1068], authors: [...contacts, me] } } : null), [me, ready, contacts]);
   const { timeline, state } = useTimeline(`home:${me}`, options);
-  const { items } = state;
+  const place = useRef<Place>({ id: undefined }).current;
+  /** What the reader sees while the yeti looks for new notes. They come in when he has found them. */
+  const [frozen, setFrozen] = useState<{ of: typeof timeline; state: typeof state }>();
+  const reveal = useCallback(() => {
+    // Without a place to keep, the newest note is shown.
+    if (frozen) place.id = undefined;
+    setFrozen(undefined);
+  }, [frozen, place]);
+  const seen = frozen && frozen.of === timeline ? frozen.state : state;
+  const { items } = seen;
 
   const root = useRef<HTMLDivElement>(null);
   const view = useRef<FeedView>(null);
-  const place = useRef<Place>({ id: undefined }).current;
   const layout = useRef<RowLayout>(undefined);
   layout.current ??= new RowLayout();
   const [current, setCurrent] = useState<TimelineItem>();
@@ -75,10 +83,10 @@ export default function HomeScreen() {
   const refresh = useCallback(async () => {
     if (!timeline) return 0;
     const known = new Set(timeline.state.get().items.map((i) => i.id));
-    place.id = undefined;
+    setFrozen({ of: timeline, state: timeline.state.get() });
     await timeline.refresh();
     return timeline.state.get().items.filter((i) => !known.has(i.id)).length;
-  }, [timeline, place]);
+  }, [timeline]);
   const showNew = () => {
     haptic();
     timeline?.showNew();
@@ -175,11 +183,11 @@ export default function HomeScreen() {
 
   const tools = (
     <>
-      {state.newCount > 0 && <NewPill key={mode} count={state.newCount} onClick={showNew} />}
+      {seen.newCount > 0 && <NewPill key={mode} count={seen.newCount} onClick={showNew} />}
       <IconButton icon={mode === 'deck' ? 'list' : 'deck'} label={mode === 'deck' ? 'Show as a list' : 'Show one at a time'} className={css['switch']} onClick={switchMode} />
     </>
   );
-  const shared = { state, place, onCurrent, onMore, refresh, gestures, ref: view };
+  const shared = { state: seen, place, onCurrent, onMore, refresh, reveal, gestures, ref: view };
 
   return (
     <Screen title="Following" header={false} scroll={false} background={items.length ? 'var(--home)' : 'var(--bg)'} statusBar={statusBar}>

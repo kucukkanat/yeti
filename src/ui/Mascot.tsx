@@ -4,12 +4,20 @@ import css from './Mascot.module.css';
 import { haptic } from './motion/haptic.ts';
 import { calm } from './motion/spring.ts';
 
-export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled';
+export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled' | 'found' | 'toss';
 
 /** What he does when a pose is asked for. One-off clips start and end standing still, so they always flow into idle. */
-const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled' };
+const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled', found: 'found', toss: 'toss' };
 /** The frame that tells the story by itself, shown when motion is calm. */
-const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0 };
+const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0, book: 39 };
+/** The frame at which a clip gets to the point: pages leave the book, or he shrugs. `onCue` is called then. */
+const CUE: Partial<Record<Clip, number>> = { found: 15, toss: 24 };
+/** Two pages are turned in a loop of reading. He looks up only between them, and not before the first. */
+const PAGE = { every: 22, from: 4, to: 17 };
+const between = (f: number) => f > PAGE.to && (f % PAGE.every > PAGE.to || f % PAGE.every < PAGE.from);
+/** How far a list is pulled when he reaches for the book, and when he has it open. */
+const REACH = 0.25;
+const OPEN = 1.4;
 
 const sheets = new Map<Clip, Promise<ImageBitmap>>();
 /** A decoded clip takes about 30 MB, so only the current one and the one it flows into stay. */
@@ -29,8 +37,9 @@ const give = (i: ImageBitmap | undefined) => {
   else users.delete(i);
   tidy(i);
 };
+const get = (clip: Clip) => fetch(`${import.meta.env.BASE_URL}mascot/${clip}.avif?v=${info(clip).v}`);
 async function load(clip: Clip): Promise<ImageBitmap> {
-  const r = await fetch(`${import.meta.env.BASE_URL}mascot/${clip}.avif?v=${info(clip).v}`);
+  const r = await get(clip);
   if (!r.ok) throw new Error(String(r.status));
   // Decoded off the main thread, once. Drawing from an <img> this large decodes it again in the middle of a frame,
   // and asking for a smaller bitmap does the shrinking on the main thread.
@@ -61,19 +70,25 @@ const NOD = 2600;
 interface Props {
   pose?: MascotPose;
   size?: number;
-  /** Holds 0 to 1 while a list is pulled: he stretches under the finger, without renders. Wins over the pose while set. */
+  /** Set while a list is pulled, 1 where letting go refreshes: he takes out his book under the finger, without renders. Then he reads until `react`. */
   pull?: RefObject<number | undefined>;
   /** Let people poke him. */
   pokeable?: boolean;
   /** Something nice happened: a new `n` plays this once, from whatever he is doing. */
   react?: { pose: MascotPose; n: number };
+  /** A clip got to its point. */
+  onCue?: () => void;
 }
 
 /** The yeti. He never speaks: put words next to him, not in his mouth. Decorative, so hidden from screen readers. */
-export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react }: Props) {
+export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react, onCue }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<(clip: Clip) => void>(() => {});
   const pokes = useRef<number[]>([]);
+  const cue = useRef(onCue);
+  useEffect(() => {
+    cue.current = onCue;
+  });
   const h = Math.round((size * FRAME.h) / FRAME.w);
   const w = Math.min(FRAME.w, Math.round(size * Math.min(3, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2)));
 
@@ -92,6 +107,9 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     let failed: Clip | undefined;
     let rest = 0;
     let nod = 0;
+    /** What he does once he has read to the end of the page. */
+    let next: Clip | undefined;
+    let cued = false;
     const own = clip;
     let seen = false;
     let gone = false;
@@ -134,6 +152,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
           clip = next;
           began = performance.now();
           shown = -1;
+          cued = false;
           wake();
         },
         () => {
@@ -154,13 +173,22 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       // The first clip is still on its way; it wakes him when it is here.
       if (!img) return;
       const p = pull?.current;
-      if (p !== undefined && CLIPS.pull) {
-        if (clip !== 'pull') { want('pull'); if (failed === 'pull') return; }
-        else { draw(Math.round(Math.min(1, Math.max(0, p)) * (info('pull').frames - 1)), now); }
-      } else if (clip === 'pull') return void want('idle');
+      if (p !== undefined && CLIPS.book) {
+        next = undefined;
+        if (clip !== 'book') { want('book'); if (failed === 'book') return; }
+        else {
+          const f = Math.round(Math.min(1, Math.max(0, (p - REACH) / (OPEN - REACH))) * (info('book').frames - 1));
+          draw(f, now);
+          // Let go, he carries on from here.
+          began = now - (f / FRAME.fps) * 1000;
+        }
+      }
       else {
         const { frames, loop } = info(clip);
         const f = Math.floor(((now - began) / 1000) * FRAME.fps);
+        const at = CUE[clip];
+        if (at !== undefined && f >= at && !cued) { cued = true; cue.current?.(); }
+        if (clip === 'read' && next && between(f) && want(next)) next = undefined;
         if (calm()) { draw(STILL[clip] ?? 0, now); if (!before) return; }
         else if (clip === 'idle') {
           const at = f % (frames * FIDGET + STAND);
@@ -173,6 +201,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
         } else if (loop) draw(f % frames, now);
         else if (f < frames) draw(f, now);
         else {
+          if (clip === 'book') return void want('read');
           // Over, and he stands still. The next clip wakes him when it is here; until then there is nothing to draw.
           if (want('idle') && info(own).loop && own !== 'idle') {
             clearTimeout(nod);
@@ -192,7 +221,13 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       }
       wake();
     };
-    play.current = (c) => { clearTimeout(nod); start(c); };
+    play.current = (c) => {
+      clearTimeout(nod);
+      if (clip !== 'read' && clip !== 'book' && pending !== 'read' && pending !== 'book') return start(c);
+      next = c;
+      void sheet(c).catch(() => {});
+      wake();
+    };
     // The sheets are large, so nothing is fetched before he comes into view. In the feed he waits above the first note.
     let idle = 0;
     const io = new IntersectionObserver(([e]) => {
@@ -200,9 +235,13 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       const was = seen;
       seen = (e?.intersectionRatio ?? 0) > 0;
       if (seen && !idle) {
-        if (!img) start(pull?.current !== undefined ? has('pull') : clip);
+        if (!img) start(pull?.current !== undefined ? has('book') : clip);
         // Ready for the next moment, once the current one is on screen.
-        idle = window.setTimeout(() => { void sheet('idle').catch(() => {}); }, 400);
+        idle = window.setTimeout(() => {
+          void sheet(pull ? 'read' : 'idle').catch(() => {});
+          // Only fetched: one of them is needed in a moment, and each takes a lot of memory once decoded.
+          if (pull) for (const c of ['found', 'toss'] as const) void get(c).catch(() => {});
+        }, 400);
       }
       if (seen && !was) again();
       else wake();

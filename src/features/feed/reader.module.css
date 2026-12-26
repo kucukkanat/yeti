@@ -1,0 +1,19 @@
+.reader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px 0 52px;
+  pointer-events: none;
+}
+.yeti {
+  flex: none;
+}
+.words {
+  line-height: 1.15;
+  font-size: 20px;
+  font-weight: 900;
+}
+.words span {
+  display: inline-block;
+  transform-origin: 0 50%;
+}

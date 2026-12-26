@@ -1,10 +1,12 @@
 import { startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { TimelineItem, TimelineState } from '@/nostr';
-import { calm, EmptyState, hop, Mascot, move, Spinner } from '@/ui';
+import { calm, EmptyState, hop, move, Spinner } from '@/ui';
 import { DeckCard } from './DeckCard';
 import css from './deck.module.css';
 import { keepPlace } from './layout';
+import { flyPage, takeBook } from './pages';
 import { takeLanding, type FeedView, type Place } from './place';
+import { Reader, useReader } from './Reader';
 import { isShaded } from './shade';
 import { useCardGestures, type CardGestures } from './useCardGestures';
 import { useStretchPull } from './useStretchPull';
@@ -16,7 +18,9 @@ interface Props {
   ref: Ref<FeedView>;
   onCurrent(item: TimelineItem | undefined, index: number): void;
   onMore(): void;
+  /** Asks the servers. What is new stays out of `state` until `reveal`. */
   refresh(): Promise<number>;
+  reveal(): void;
   gestures: CardGestures;
 }
 
@@ -55,14 +59,13 @@ function partsOf(slot: HTMLElement): Parts {
 }
 
 /** One note per screen. Native snapping does the scrolling; cards are staged from the scroll position. */
-export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }: Props) {
+export function Deck({ state, place, ref, onCurrent, onMore, refresh, reveal, gestures }: Props) {
   const { items } = state;
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const band = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
   const [current, setCurrent] = useState(() => Math.max(0, items.findIndex((i) => i.id === place.id)));
-  const [found, setFound] = useState<string | null>(null);
   /** The first picture needs only what can be seen; the cards around it follow. */
   const [near, setNear] = useState(true);
   useEffect(() => startTransition(() => setNear(false)), []);
@@ -71,6 +74,8 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
   const placed = useRef(false);
   const pinned = useRef(0);
   const held = useRef(false);
+  /** A picture of the card that a page from the yeti's book is about to replace. */
+  const leaving = useRef<HTMLElement>(undefined);
   /** Where a step is heading, so that quick steps add up. */
   const aim = useRef<{ index: number; until: number }>(undefined);
 
@@ -201,6 +206,9 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
       return;
     }
     if (before === next || !before.length) return stage();
+    const book = takeBook();
+    const old = leaving.current;
+    leaving.current = undefined;
     const landed = next[0] !== before[0] && next[0] !== undefined && takeLanding(next[0]);
     const from = before.indexOf(place.id ?? '');
     // While the first page comes in, someone who has not moved yet stays with the newest note.
@@ -210,7 +218,21 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     // Without a place to keep (after a refresh) the newest note it is.
     const to = keep ? next.indexOf(keep) : 0;
     pin(to * height + (keep && from >= 0 ? Math.max(-height, Math.min(height, el.scrollTop - from * height)) : 0));
-    if (keep !== place.id || landed) {
+    if (book && !keep) {
+      if (old) {
+        old.setAttribute('aria-hidden', 'true');
+        old.style.cssText = `position:absolute;inset:0 0 auto;height:${height}px;z-index:1;pointer-events:none`;
+        content.current!.append(old);
+        void move(old).to({ y: height + 200 }, { spring: 'gentle', delay: 160 }).then(() => old.remove());
+      }
+      next.slice(0, 2).forEach((id, i) => {
+        const slot = before.includes(id) ? null : el.querySelector<HTMLElement>(`[data-id="${id}"]`);
+        const page = slot?.querySelector<HTMLElement>('[data-nudge]');
+        if (!slot || !page) return;
+        slot.style.zIndex = String(3 - i);
+        void flyPage(page, book, i).then(() => (slot.style.zIndex = ''));
+      });
+    } else if (keep !== place.id || landed) {
       const lift = el.querySelector<HTMLElement>(`[data-id="${next[Math.max(0, to)]}"] [data-nudge]`);
       if (lift && landed) void move(lift).set({ y: -height * 0.9, rotate: 5, scale: 0.7 }).to({ y: 0, rotate: 0, scale: 1 }, { spring: 'heavy' });
       else if (lift && keep) void move(lift).set({ y: height * 0.5 }).to({ y: 0 }, { spring: 'snappy' });
@@ -259,24 +281,27 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
 
   useImperativeHandle(ref, () => ({ toTop: () => go(0), step, page: step, selected: () => place.id }), [go, step, place]);
   useCardGestures(scroller, gestures);
-  const pulled = useRef<number | undefined>(undefined);
+  // The card that was on screen makes way for the page that lands there.
+  const { story, pulled, tell, clear } = useReader(() => {
+    const card = scroller.current?.querySelector<HTMLElement>(`[data-slot="${shown.current}"] [data-nudge]`);
+    if (card && !calm()) leaving.current = card.cloneNode(true) as HTMLElement;
+    reveal();
+  });
   useStretchPull(scroller, content, refresh, {
     stretch: (p) => {
       pulled.current = p;
-      if (found) setFound(null);
-      if (band.current) move(band.current).set({ y: Math.max(0, 46 - p * 46), scaleY: 0.85 + Math.min(1.3, p) * 0.15 });
+      clear();
+      if (band.current) move(band.current).set({ y: Math.max(0, 46 - p * 46) });
     },
     release: (yes) => {
-      pulled.current = undefined;
-      if (yes && band.current) void hop(band.current);
+      if (yes) pulled.current = undefined;
     },
-    result: (n) => {
-      setFound(n ? `${n} new` : 'Nothing new yet');
-      if (n && band.current) void hop(band.current, 1.3);
-    },
+    result: tell,
+    // All of him, below the clock.
+    rest: () => 104 + (parseFloat(getComputedStyle(band.current!).paddingTop) || 0),
     settled: () => {
       pulled.current = undefined;
-      setFound(null);
+      clear();
     },
   });
 
@@ -286,12 +311,9 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
   return (
     <div ref={scroller} className={css['deck']} data-scroller="">
       <div ref={content} className={css['track']} style={{ height: (end + 1) * height }}>
-        <div className={css['band']} aria-hidden={!found}>
-          <span role="status" className={css['found']}>
-            {found}
-          </span>
-          <div ref={band}>
-            <Mascot pose={found ? (found.endsWith('new') ? 'happy' : 'shrug') : 'idle'} size={92} pull={pulled} pokeable={false} />
+        <div className={css['band']}>
+          <div ref={band} className={css['reader']}>
+            <Reader story={story} size={92} />
           </div>
         </div>
         {height > 0 && items.slice(from, to + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} shaded={isShaded(items, from + n)} />)}

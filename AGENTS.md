@@ -16,7 +16,7 @@ Read this first. `ARCHITECTURE.md` has the interfaces and the reasons behind the
 Do not bring back what was removed.
 
 - **Perched header: only the title and its buttons.** The row of heads that stood there, and stretched during a refresh, was removed.
-- **Pull to refresh belongs to the yeti, in both looks.** In the list he comes in from above, lands on the word "Following", jumps on it until the servers answer, then celebrates or wobbles and leaves through the top (`Perched.tsx`, `useStretchPull.ts`).
+- **Pull to refresh belongs to the yeti, in both looks.** The finger makes him take a book from behind his back and put on glasses. He turns pages while the servers are asked, one at least. New notes: he shakes the book and its pages fly out and become the notes. Nothing new: the book goes over his shoulder and he shrugs. (`Reader.tsx`, `pages.ts`, `useStretchPull.ts`; clips in `mascot/props.py`.)
 - The yeti never speaks; words go next to him. At most one per screen.
 - The generated yeti avatars (`public/flock`) stay: they stand in for people without a picture.
 
@@ -60,6 +60,7 @@ E2E_PORT=4181 E2E_RELAYS=7717,7718 E2E_DIST=/tmp/dist1 E2E_SHOTS=/tmp/shots1 nod
 ## Pitfalls
 
 - First-load JavaScript is close to its budget (`scripts/check-size.ts`). Load new things lazily and avoid new packages.
+- New yeti clips: `mascot/README.md`. Try them small first (`SIZE=230 SPP=3 N=14000 FRAMES=...`, 3 s a frame); the final bake takes about 15 s a frame on four cores, so run it in the background.
 - `move(el)` writes inline `transform`: no CSS `transform` on the same element.
 - The skeleton (`Skeleton.tsx`, `home.module.css`) copies the height of the list's header. Change both.
 - Features never import each other; lint enforces the layers.

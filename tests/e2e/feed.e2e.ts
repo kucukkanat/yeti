@@ -85,14 +85,41 @@ test('feed: pull to refresh shows what is new and springs back', async ({ open, 
     await t.drag([200, 300], [200, 540], { release: false });
     await film(page, `pull-${mode}`, 1);
     await t.up();
+    await page.waitForTimeout(500);
+    check(!(await reading(page)).includes(`Pulled in, ${mode}`), `${mode}: the note waits until he has found it`);
     await film(page, `ping-${mode}`, 5, 60);
-    await page.getByText(/1 new/).first().waitFor();
+    await page.getByRole('status').filter({ hasText: '1 new' }).waitFor();
     await page.waitForTimeout(2200);
     check((await reading(page)).includes(`Pulled in, ${mode}`), `${mode}: newest note on top (${await reading(page)})`);
     const y = await page.locator(`${SCROLLER} > div`).evaluate((e: HTMLElement) => e.getBoundingClientRect().top);
     check(Math.abs(y) < 1, `${mode}: back at rest (${y})`);
     const feet = await page.locator(`${SCROLLER} [data-pose]`).first().evaluate((e: HTMLElement) => e.getBoundingClientRect().bottom);
     check(feet < 1, `${mode}: the yeti is out of sight again (${feet})`);
+  }
+});
+
+test('feed: a pull without news says so, and news do not depend on the yeti', async ({ open, a }) => {
+  for (const mode of ['deck', 'perched'] as const) {
+    const page = await open({ as: 'sam', mode });
+    await settled(page);
+    const t = await touch(page);
+    await t.drag([200, 300], [200, 540]);
+    await page.getByRole('status').filter({ hasText: 'Nothing new yet' }).waitFor();
+    await page.waitForTimeout(2200);
+    check((await reading(page)).includes(starter), `${mode}: the same note is on top`);
+
+    const bare = await open({ as: 'sam', mode });
+    await bare.route('**/mascot/*.avif*', (r: any) => r.abort());
+    await settled(bare);
+    const note = say('mara', `No book today, ${mode}`);
+    a.add(note);
+    await bare.getByRole('button', { name: '1 new', exact: true }).filter({ visible: true }).waitFor();
+    const f = await touch(bare);
+    await f.drag([200, 300], [200, 540]);
+    await bare.getByRole('status').filter({ hasText: '1 new' }).waitFor();
+    await bare.waitForTimeout(2200);
+    check((await reading(bare)).includes(`No book today, ${mode}`), `${mode}: the note came without him`);
+    a.events.delete(note.id);
   }
 });
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, type RefObject } from 'react';
 import { attachPull, haptic, move, toastError } from '@/ui';
 
 const TRIGGER = 74;
-const REST = 84;
 /** The further it goes, the harder it gets. */
 const soften = (d: number) => 190 * (1 - Math.exp(-d / 230));
 
@@ -11,8 +10,10 @@ export interface PullLook {
   stretch(progress: number, px: number): void;
   /** The finger let go. `refreshing` tells whether anything follows. */
   release(refreshing: boolean, velocity: number): void;
-  /** New notes are in (or not); shown for a moment before everything settles. */
-  result(count: number): void;
+  /** The answer is in. Everything settles once this is done, or after a moment. */
+  result(count: number): void | Promise<void>;
+  /** How far down the content waits for the answer. */
+  rest?(): number;
   /** Everything is on its way back to the top. */
   leave?(): void;
   settled(): void;
@@ -62,15 +63,14 @@ export function useStretchPull(scroller: RefObject<HTMLElement | null>, content:
         latest.current.look.release(go, v);
         if (!go) return back();
         busy = true;
-        void body().to({ y: REST }, { spring: 'bouncy' });
+        void body().to({ y: latest.current.look.rest?.() ?? 84 }, { spring: 'bouncy' });
         const least = new Promise((r) => setTimeout(r, 550));
         void Promise.all([latest.current.refresh().catch((e: unknown) => (toastError(e), 0)), least]).then(([n]) => {
           if (!alive) return;
-          latest.current.look.result(n);
-          setTimeout(() => {
+          void (latest.current.look.result(n) ?? new Promise((r) => setTimeout(r, 750))).then(() => {
             busy = false;
             if (alive) back();
-          }, 750);
+          });
         });
       },
     });
