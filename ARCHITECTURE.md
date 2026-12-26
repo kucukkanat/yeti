@@ -110,6 +110,7 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 | `EmptyState`, `Spinner`, `Mascot pose` | Poses: idle, wave, search, sleep, shrug, carry |
 | `Avatar pubkey size perched`, `Name pubkey` | Loads the profile itself |
 | `RichText content inherit interactive chips` | Give it `parseContent(event)`. Quotes are not drawn by it; `NoteRow` draws them |
+| `Sensitive id content`, `useCovered` | Wrap text and media of a note in it: covers notes with a content warning until someone chooses to look |
 | `MediaGrid media onOpen fill` | Reserves space, blurhash, up to five items |
 | `NoteRow note repostedBy actions`, `NoteActions note onReply more` | Any list of notes. Rows carry the menu (quote, share, mute, delete) and open a reply on the note's own screen |
 | `Quotes`, `QuoteCard`, `FoldedText`, `like()`, `repost()`, `celebrate()` | Pieces of a note, with the same motion everywhere |
@@ -129,6 +130,11 @@ Props: `titleNode`, `action`, `footer` (pinned above the keyboard), `header={fal
 - `flip(el, fromRect)` plays an element from another rectangle to where it is now, for shared elements and list changes.
 - `hop(el)`, `wobble(el)`, `burst(x, y, colors)`, `haptic('tick' | 'success')`, `<Count value={n} />`.
 - `calm()` is true for reduced motion and for the Calm motion setting. The kit already respects it.
+- `haptic()` is also where interface sounds come from (`motion/sound.ts`, synthesised, loaded only when the Sounds setting is on; it is off by default). Do not play anything elsewhere.
+
+**Shared elements** (`src/ui/hero.ts`). When a screen slides over another, the avatar, the name, the time and the words they share travel between both places, word by word. The slide moves them, so they follow the finger on the way back and can be caught. A screen opts in by saying what it is about: `data-hero="note"` on the element that has `data-note`, or `data-hero="person"` around an `Avatar`. The other side needs nothing but the usual `data-note` and `data-part="name|when|text"`; every `Avatar` carries `data-who`. Texts over 48 words, or with a word broken over two lines, stay where they are.
+
+**The yeti** (`src/ui/Mascot.tsx`). A pose plays once and flows into standing still; sleeping goes on, and he nods off again after a poke. `react={{ pose, n }}` plays a pose when `n` changes, for moments while he is already there. Clips are fetched when he first comes into view and decoded off the main thread; only two stay in memory (about 30 MB each). At most one per screen, and never where someone is reading.
 
 **Wide screens.** From 1000 px and once signed in, `.app` has `data-beside`: a menu with words (`TabBar rail`), the tab, and pushed screens in a column of their own. It is one tree with other CSS, so resizing keeps everything open. Tabs stay in use beside a pushed screen, and what is opened from them replaces what was open (`nav.beside`). Sheets become dialogs. Style for it with `:global([data-beside])`; `useWide()` is for the shell.
 
@@ -192,13 +198,18 @@ Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not 
 
 ## How the core works
 
-- **Pool** (`pool.ts`, `relay.ts`): connects on demand, closes after 30 s without use, reconnects with jittered backoff and asks only for what it missed. Signs in to a relay (NIP-42) only when the relay insists.
-- **Routing** (`routing.ts`): reads people's notes from the relays they write to, using as few relays as cover everyone twice. Anyone those choices do not lead to a default relay for is also read from two defaults, because many listed relays are gone or refuse strangers. Mentions go to the read relays of whoever is tagged. No list means the default relays. Relay addresses are untrusted: wss only, no private hosts.
+- **Pool** (`pool.ts`, `relay.ts`): connects on demand, closes after 30 s without use, reconnects with jittered backoff and asks only for what it missed. Signs in to a relay (NIP-42) only when the relay insists. About 12 sockets at most as far as there is a choice: unused ones make way first, and optional questions (counts, relay hints) go without. Relays that were unreachable or closed to us are remembered for a day (`pool.bad`) and chosen last; one that never let us in is tried again after 2, 8, 32 seconds and so on, up to 10 minutes.
+- **Routing** (`routing.ts`): reads people's notes from the relays they write to, using as few relays as cover everyone, and a second source where it does not cost a connection for a handful of people. Anyone those choices do not lead to a default relay for is also read from two defaults, because many listed relays are gone or refuse strangers. Mentions go to the read relays of whoever is tagged. No list means the default relays. Relay addresses are untrusted: wss only, no private hosts.
 - **Accounts and connections**: after switching accounts, connections that had signed in are replaced. Subscriptions a relay closes are opened again with growing pauses, unless it refused for good.
 - **Ingest** (`client.ts`): shape check, filter check, signature check in the crypto worker, then the store.
-- **Storage** (`db.ts`): events, publish queue and small values in IndexedDB. Notes and reactions are pruned beyond 12,000 rows; own events never are. If storage is blocked the app runs from memory.
+- **Storage** (`db.ts`): events, publish queue and small values in IndexedDB. Pruned beyond 12,000 rows, with a share for each kind (`SHARES`); own events never are. `client.tidy()` runs every five minutes and also drops the oldest notes nobody is looking at from memory. If storage is blocked the app runs from memory.
 - **Keys** (`crypto/`): private keys live in the worker, sealed at rest with a WebCrypto key that cannot be exported. Pages only see them if someone exports.
+- **People** (`needPerson`): profiles and relay lists come from the indexers first and from the default relays only for whoever is missing. What was looked up in the last six hours is taken from disk; `needPerson(pubkey, true)` asks anyway.
+- **Timeline**: remembers which stretch of time is complete on disk (`range:<key>`), and paints only that. Notes that got there by way of a profile or a thread would otherwise hide a hole. Repeats by the same author, data for programs (`isNoise`) and reposts of notes nobody has are left out.
+- **Packs** (`packs.ts`): `rankPacks` drops junk and ranks by freshness, description and subject, `vetPacks` looks whether the accounts are real and still write. The welcome screen starts both, so the groups are ready one tap later.
+- **Content** (`content.ts`, `kinds.ts`): lists of topics at either end of a note are in `topics`, not in `tokens`. Quoted events of other kinds become a small card with a plain name for what they are.
 - **Publish queue** (`publish-queue.ts`): survives restarts, waits while offline, retries each relay up to eight times, stops when a relay refuses for good.
+- **Launch pictures** for iPhones are in `public/splash`, made by `scripts/splash.py`. They are not precached.
 - **CSP** is added at build time in `vite.config.ts`: no inline scripts or style elements. React's `style` prop is fine.
 - **Service worker** (`src/sw.ts`): precaches the app and the generated avatars, serves every address below its folder from the cache, and keeps the mascot's animation sheets after their first use. Updates wait for a tap on Restart.
 
@@ -222,5 +233,4 @@ Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not 
 
 ## Not here yet
 
-- The modelled mascot and final avatars. Replace the insides of `Mascot.tsx` and `Generated` in `Avatar.tsx`.
 - The app name lives in `src/config-static.ts`. After changing it, rebuild. Do not change `STORAGE_PREFIX` after release.

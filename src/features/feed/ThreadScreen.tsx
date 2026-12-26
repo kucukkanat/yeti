@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { links, nav, useRoute } from '@/app';
 import { client, parseContent, parseEntity, useMe, useProfile, useThread, type NostrEvent } from '@/nostr';
 import { longTime } from '@/lib/time';
-import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, Quotes, RichText, Screen, Spinner, toastError, useFeedMode } from '@/ui';
+import { Avatar, Button, calm, EmptyState, flip, haptic, IconButton, InputBar, Link, MediaGrid, move, NoteActions, NoteMenu, NoteTime, Quotes, RichText, Screen, Sensitive, Spinner, toastError, useFeedMode } from '@/ui';
 import { ReplyItem } from './ReplyItem';
 import { useMentions } from './useMentions';
 import css from './thread.module.css';
@@ -162,24 +162,26 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
               <ReplyItem key={e.id} note={e} chosen={target?.id === e.id} onReply={choose} />
             ))}
           </div>
-          <article ref={focusRef} className={css['focus']} data-note={focus.id} data-nudge="">
+          <article ref={focusRef} className={css['focus']} data-note={focus.id} data-hero="note" data-nudge="">
             <div className={css['who']}>
               <Link to={links.profile(focus.pubkey)} aria-label="Open profile" tabIndex={-1}>
                 <Avatar pubkey={focus.pubkey} size={mode === 'deck' ? 54 : 46} />
               </Link>
               <FocusName note={focus} />
             </div>
-            {content.tokens.length > 0 && (
-              <div className={css['words']} data-long={long ? '' : undefined}>
-                <RichText content={content} chips={!long} />
-              </div>
-            )}
-            <Quotes content={content} />
-            {content.media.length > 0 && (
-              <div className={css['media']}>
-                <MediaGrid media={content.media} />
-              </div>
-            )}
+            <Sensitive id={focus.id} content={content}>
+              {content.tokens.length + content.topics.length > 0 && (
+                <div className={css['words']} data-part="text" data-long={long ? '' : undefined}>
+                  <RichText content={content} chips={!long} />
+                </div>
+              )}
+              <Quotes content={content} />
+              {content.media.length > 0 && (
+                <div className={css['media']}>
+                  <MediaGrid media={content.media} />
+                </div>
+              )}
+            </Sensitive>
             <div className={css['tools']}>
               <NoteActions note={focus} onReply={() => (setTarget(undefined), input()?.focus({ preventScroll: true }))} />
             </div>
@@ -205,10 +207,10 @@ function FocusName({ note }: { note: NostrEvent }) {
   const { name } = useProfile(note.pubkey);
   return (
     <span className={css['names']}>
-      <Link to={links.profile(note.pubkey)} className={css['focusName']}>
+      <Link to={links.profile(note.pubkey)} className={css['focusName']} data-part="name">
         {name}
       </Link>
-      <time className={css['time']} dateTime={new Date(note.created_at * 1000).toISOString()} title={longTime(note.created_at)}>
+      <time className={css['time']} data-part="when" dateTime={new Date(note.created_at * 1000).toISOString()} title={longTime(note.created_at)}>
         <NoteTime note={note} />
       </time>
     </span>

@@ -72,6 +72,10 @@
   translate: 0 var(--drop);
   margin-bottom: calc(22px + var(--drop));
 }
+/* Next to the button for new notes. */
+:global([data-shape]:has([data-pill])) .who {
+  max-width: calc(100% - 146px);
+}
 .names {
   min-width: 0;
 }
@@ -137,7 +141,7 @@
   display: none;
 }
 .photo {
-  flex: 0 1 270px;
+  flex: 0 1 var(--photo, 270px);
   min-height: 160px;
   margin-top: 20px;
 }

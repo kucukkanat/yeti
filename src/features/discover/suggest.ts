@@ -1,48 +1,19 @@
-import type { NostrEvent } from '@/nostr';
-import { cleanLine, isHex64, tagValue, tagValues } from '@/nostr';
+import type { NostrEvent, Pack } from '@/nostr';
+import { isHex64, rankPacks, tagValues } from '@/nostr';
 import { fold } from './search.ts';
 
-export interface Pack {
-  id: string;
-  author: string;
-  identifier: string;
-  title: string;
-  about: string;
-  people: string[];
-}
-export function readPack(e: NostrEvent): Pack {
-  return {
-    id: e.id,
-    author: e.pubkey,
-    identifier: tagValue(e, 'd') ?? '',
-    title: cleanLine(tagValue(e, 'title') ?? tagValue(e, 'name'), 60),
-    about: cleanLine(tagValue(e, 'description'), 200),
-    people: [...new Set(tagValues(e, 'p').filter(isHex64))],
-  };
-}
+export { readPack, type Pack } from '@/nostr';
 export interface PackTaste {
   follows: ReadonlySet<string>;
   isMuted(pubkey: string): boolean;
 }
-/**
- * Anyone can publish a pack. Asks for a title and a believable size, takes at most two from one author,
- * and puts first the ones by or about people you already follow that still hold someone new.
- */
+/** Packs worth a look, first the ones by or about people you already follow that still hold someone new. */
 export function choosePacks(events: NostrEvent[], { follows, isMuted }: PackTaste, limit = 12): Pack[] {
-  const perAuthor = new Map<string, number>();
-  const out: { pack: Pack; score: number }[] = [];
-  for (const e of [...events].sort((a, b) => b.created_at - a.created_at)) {
-    const n = perAuthor.get(e.pubkey) ?? 0;
-    if (n >= 2 || isMuted(e.pubkey)) continue;
-    const pack = readPack(e);
-    const people = pack.people.filter((p) => !isMuted(p));
-    if (pack.title.length < 3 || people.length < 3 || people.length > 150) continue;
-    perAuthor.set(e.pubkey, n + 1);
-    const known = people.filter((p) => follows.has(p)).length;
-    const score = (follows.has(e.pubkey) ? 3 : 0) + (pack.about ? 1 : 0) + Math.min(3, known) - (known === people.length ? 10 : 0);
-    out.push({ pack: { ...pack, people }, score });
-  }
-  return out.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.pack);
+  const bonus = (p: Pack) => {
+    const known = p.people.filter((x) => follows.has(x)).length;
+    return (follows.has(p.author) ? 6 : 0) + 2 * Math.min(3, known) - (known === p.people.length ? 30 : 0);
+  };
+  return rankPacks(events, { isMuted, bonus, perAuthor: 2, perSubject: 3, limit });
 }
 
 /** How many of the people you follow also follow someone. */

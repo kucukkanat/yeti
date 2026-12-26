@@ -101,7 +101,7 @@ export function pickNotes(events: Iterable<NostrEvent>, q: string, isMuted: (p: 
   return out;
 }
 /** Walls of topics are written for search results, not for people. */
-export const isSpammy = (e: NostrEvent) => e.tags.filter((t) => t[0] === 't').length > 8 || parseContent(e).tokens.filter((t) => t.type === 'topic').length > 6;
+export const isSpammy = (e: NostrEvent) => e.tags.filter((t) => t[0] === 't').length > 8 || parseContent(e).topics.length + parseContent(e).tokens.filter((t) => t.type === 'topic').length > 6;
 /** For topic pages. Stable reference: timelines compare it. */
 export const worthReading = (e: NostrEvent) => !isSpammy(e) && !isReply(e);
 

@@ -35,7 +35,6 @@ export function Yeti({ pose, size }: { pose: MascotPose; size: number }) {
       ref={ref}
       aria-hidden="true"
       onClick={(e) => {
-        haptic();
         if (++pokes.current % 5) void hop(e.currentTarget, 0.8);
         else {
           setFed(true);

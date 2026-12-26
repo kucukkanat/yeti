@@ -25,6 +25,7 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
   const me = useMe();
   const muted = useIsMuted(pubkey);
   const theirs = useContacts(pubkey);
+  useEffect(() => client.needPerson(pubkey, true), [pubkey]);
   const avatar = useRef<HTMLDivElement>(null);
   const { timeline, state } = useTimeline(`profile:${pubkey}`, { filter: { kinds: [1, 6], authors: [pubkey] }, hints });
   const end = useRef<HTMLDivElement>(null);

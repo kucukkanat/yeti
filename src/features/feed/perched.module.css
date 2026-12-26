@@ -49,7 +49,8 @@
 /* Clipped at the bottom only, so people can hop above the row and duck below the edge. */
 .flock {
   display: flex;
-  gap: 10px;
+  /* Six of them fit from 360px on: they move closer before anyone falls off the edge. */
+  gap: clamp(2px, calc((100% - 300px) / 5), 10px);
   align-items: flex-end;
   margin-top: 20px;
   clip-path: inset(-80px -20px 0);

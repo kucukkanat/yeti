@@ -68,4 +68,22 @@ describe('EventStore', () => {
     await tick();
     expect(refs).toHaveBeenCalledTimes(1);
   });
+
+  it('forgets what came first, but nothing that is watched, kept or a list', () => {
+    const s = new EventStore();
+    const gone: string[] = [];
+    s.onchange = (_a, id) => id && gone.push(id);
+    const a = someone();
+    const notes = Array.from({ length: 10 }, (_, i) => a.sign(1, `n${i}`, [['t', 'x']], i));
+    const like = someone().sign(7, '+', [['e', notes[1]!.id]]);
+    for (const e of [a.sign(0, '{}'), ...notes, like]) s.add(e);
+    s.watchKey(refKey(notes[1]!.id), () => undefined);
+    expect(s.trim(5, (e) => e.id === notes[0]!.id)).toBe(7);
+    expect(s.query({ kinds: [1] }).map((e) => e.content)).toEqual(['n9', 'n1', 'n0']);
+    expect(s.query({ '#t': ['x'] })).toHaveLength(3);
+    expect(s.has(like.id)).toBe(true);
+    expect(s.replaceable(0, a.pk)).toBeTruthy();
+    // Only from memory: the copy on disk stays.
+    expect(gone).toEqual([]);
+  });
 });

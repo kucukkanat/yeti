@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { APP_NAME } from '@/config';
 import { links, nav } from '@/app';
 import { client } from '@/nostr';
@@ -6,12 +6,15 @@ import { Button, Link, Screen, toastError } from '@/ui';
 import { haptic } from '@/ui/motion';
 import css from './account.module.css';
 import { Yeti } from './parts.tsx';
+import { starters } from './packs.ts';
 import { paths } from './paths.ts';
 import { installed, platform } from './platform.ts';
 
 /** Shown instead of the tabs until there is an account. Start makes one on the device; there is nothing to fill in. */
 export default function WelcomeScreen() {
   const [busy, setBusy] = useState(false);
+  // While someone looks around here, the next screen gets ready.
+  useEffect(() => starters.prepare(), []);
   const start = async () => {
     setBusy(true);
     haptic('success');

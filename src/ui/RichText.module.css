@@ -45,3 +45,45 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.emoji {
+  display: inline-block;
+  width: auto;
+  height: 1.25em;
+  max-width: 5em;
+  margin: 0 0.05em;
+  vertical-align: -0.25em;
+  object-fit: contain;
+}
+/* A few emoji on their own may be big. */
+.jumbo {
+  font-size: 1.7em;
+  line-height: 1.2;
+}
+.rtl {
+  display: block;
+  text-align: right;
+}
+/* Always small: a list of topics is not what the note is about. */
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 14px;
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.topic {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: inherit;
+  text-decoration: none;
+}
+.text > .topics:first-child {
+  margin-top: 0;
+}

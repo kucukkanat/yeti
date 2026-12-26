@@ -18,6 +18,8 @@ interface SubState {
   filters: Filter[];
   onevent(e: NostrEvent): void;
   oneose(answered: boolean): void;
+  /** The relay finished answering again: after a reconnect, or later than we were willing to wait. */
+  onagain?(): void;
   /** The caller has been told that the stored events are in, or that they will not come. */
   eosed: boolean;
   /** The relay really said so, at least once. */
@@ -40,6 +42,10 @@ export interface RelayOptions {
   /** False when signing in now would tell the relay that this event and the current account belong together. */
   mayAuth?: (event: NostrEvent) => boolean;
   onstatus?: () => void;
+  /** Just before a socket opens. */
+  onconnect?: () => void;
+  /** This relay turned out to be of use (true), or unreachable or closed to us (false). */
+  onverdict?: (good: boolean) => void;
   WebSocketImpl?: typeof WebSocket;
   baseDelay?: number;
   maxDelay?: number;
@@ -53,6 +59,8 @@ const MAX_SUBS = 18;
 const REFUSED = /^(blocked|restricted|unsupported|invalid|pow|mute)/;
 /** Envelopes carry a time up to two days in the past, and may have waited on a phone for days before that. */
 export const WRAP_OVERLAP = 14 * 86400;
+/** The relay does not serve us at all, as opposed to not liking one question. */
+const CLOSED_TO_US = /^(auth-required|restricted)|\b(payment|paid|subscription required|whitelist|allowlist|not authorized|unauthorized)\b/i;
 const TERMINAL = /^(blocked|invalid|pow|restricted|duplicate|mute)/;
 
 /** One relay connection: opens on demand, reconnects with jittered backoff, replays live subscriptions. */
@@ -60,6 +68,11 @@ export class Relay {
   status: RelayStatus = 'idle';
   /** Consecutive failures, used for backoff and for ranking relays. */
   failures = 0;
+  /** It answers, but not to us: sign-in or payment is required. */
+  refused = false;
+  /** Since when nobody uses this connection, or 0. */
+  idleSince = 0;
+  private everOpen = false;
   private ws?: WebSocket;
   private subs = new Map<string, SubState>();
   private waitingSubs: string[] = [];
@@ -77,7 +90,7 @@ export class Relay {
     private readonly opts: RelayOptions = {},
   ) {}
 
-  subscribe(filters: Filter[], handlers: { onevent(e: NostrEvent): void; oneose(answered: boolean): void }): RelaySub {
+  subscribe(filters: Filter[], handlers: { onevent(e: NostrEvent): void; oneose(answered: boolean): void; onagain?(): void }): RelaySub {
     const id = `s${++this.n}`;
     const s: SubState = { filters, ...handlers, eosed: false, complete: false, standing: false, sent: false, newest: 0, closes: 0, sentAt: 0 };
     this.subs.set(id, s);
@@ -119,9 +132,9 @@ export class Relay {
     });
   }
 
-  /** Skip the backoff wait: called when the network or the app comes back. */
-  wake() {
-    if (this.status !== 'waiting') return;
+  /** Skip the backoff wait: called when the network (`force`) or the app comes back. */
+  wake(force = false) {
+    if (this.status !== 'waiting' || (!force && !this.everOpen && this.failures > 2)) return;
     clearTimeout(this.reconnectTimer);
     this.setStatus('idle');
     this.connect();
@@ -132,7 +145,17 @@ export class Relay {
    */
   refresh() {
     if (this.status === 'open' && (this.subs.size || this.pending.size)) this.ws?.close();
-    this.wake();
+    this.wake(true);
+  }
+
+  /** Gives up the socket when nobody uses it. Returns whether there was one to give up. */
+  release(): boolean {
+    if (!this.idleSince || this.status !== 'open') return false;
+    const { ws } = this;
+    this.ws = undefined;
+    ws?.close();
+    this.dropped(true);
+    return true;
   }
 
   /** Drops a connection that is signed in, or signing in, as someone. What is still wanted opens a clean one. */
@@ -192,6 +215,7 @@ export class Relay {
 
   private connect() {
     if (this.closed || this.status !== 'idle') return;
+    this.opts.onconnect?.();
     this.setStatus('connecting');
     let ws: WebSocket;
     try {
@@ -206,6 +230,7 @@ export class Relay {
       if (ws !== this.ws) return;
       clearTimeout(this.connectTimer);
       this.failures = 0;
+      this.everOpen = true;
       this.setStatus('open');
       this.waitingSubs = [];
       for (const [id, s] of this.subs) this.request(id, s);
@@ -238,6 +263,7 @@ export class Relay {
     if (this.closed) return;
     if (!wasOpen) {
       this.failures++;
+      if (this.failures > 1) this.opts.onverdict?.(false);
       // Unreachable: let screens carry on with what the other relays return.
       for (const s of this.subs.values()) this.eose(s, false);
     }
@@ -246,7 +272,7 @@ export class Relay {
       return;
     }
     const base = this.opts.baseDelay ?? 1000;
-    const delay = onPurpose ? Math.min(base, 150) : Math.min(this.opts.maxDelay ?? 60000, base * 2 ** Math.max(0, this.failures - 1));
+    const delay = onPurpose ? Math.min(base, 150) : this.backoff(base);
     this.setStatus('waiting');
     this.reconnectTimer = setTimeout(() => {
       this.setStatus('idle');
@@ -254,10 +280,18 @@ export class Relay {
     }, delay * (0.6 + Math.random() * 0.8));
   }
 
+  /** A relay that has never let us in is asked ever more rarely: each attempt costs battery and a line in the browser's log. */
+  private backoff(base: number) {
+    const n = Math.max(0, this.failures - 1);
+    return this.everOpen ? Math.min(this.opts.maxDelay ?? 60000, base * 2 ** n) : Math.min(this.opts.maxDelay ?? 600000, base * 2 * 4 ** n);
+  }
+
   /** Close connections nobody is using. */
   private touch() {
     clearTimeout(this.idleTimer);
+    this.idleSince = 0;
     if (this.subs.size || this.pending.size) return;
+    this.idleSince = Date.now();
     this.idleTimer = setTimeout(() => {
       if (this.subs.size || this.pending.size) return;
       if (this.status === 'waiting') {
@@ -300,7 +334,10 @@ export class Relay {
         const s = this.subs.get(String(a));
         if (!s) return;
         s.complete = s.standing = true;
-        this.eose(s, true);
+        this.opts.onverdict?.(true);
+        this.refused = false;
+        if (s.eosed) s.onagain?.();
+        else this.eose(s, true);
         return;
       }
       case 'OK': {
@@ -332,18 +369,29 @@ export class Relay {
         if (!s) return;
         s.sent = s.standing = false;
         const reason = typeof b === 'string' ? b : '';
+        const closed = () => {
+          if (!CLOSED_TO_US.test(reason)) return;
+          this.refused = true;
+          this.opts.onverdict?.(false);
+        };
         if (reason.startsWith('auth-required')) {
           const { ws } = this;
           // Asked before and still not good enough.
-          if (s.authed) this.eose(s, false);
-          else
+          if (s.authed) {
+            closed();
+            this.eose(s, false);
+          } else
             void this.authenticate().then((ok) => {
               if (ws !== this.ws) return;
               s.authed = true;
               if (ok && this.subs.has(id)) this.request(id, s);
-              else this.eose(s, false);
+              else {
+                if (!ok) closed();
+                this.eose(s, false);
+              }
             });
         } else {
+          closed();
           this.eose(s, false);
           if (!REFUSED.test(reason)) this.reopen(id, s);
         }

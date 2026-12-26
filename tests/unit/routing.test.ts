@@ -42,6 +42,23 @@ describe('planReads', () => {
   });
 });
 
+describe('planning with few connections', () => {
+  const list = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}`, [`own${i}`, i % 2 ? 'big' : 'large']]));
+  it('stops when another relay would add little', () => {
+    const lists = list(40);
+    const plan = planReads(Object.keys(lists), (p) => lists[p]!, ['def'], { net: true });
+    expect(plan.size).toBeLessThanOrEqual(5);
+    expect(new Set([...plan.values()].flat()).size).toBe(40);
+  });
+  it('opens no more than there is room for, but uses what is open', () => {
+    const lists: Record<string, string[]> = { a: ['r1'], b: ['r2'], c: ['r3'] };
+    const plan = planReads(['a', 'b', 'c'], (p) => lists[p]!, ['def'], { spare: 1, isOpen: (u) => u === 'r3' });
+    expect(plan.has('r3')).toBe(true);
+    expect([...plan.keys()].filter((u) => u === 'r1' || u === 'r2')).toHaveLength(1);
+    expect(new Set([...plan.values()].flat()).size).toBe(3);
+  });
+});
+
 describe('Router', () => {
   const [me, bob] = [someone(), someone()];
   const store = new EventStore();

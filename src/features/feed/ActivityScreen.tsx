@@ -170,7 +170,7 @@ function Words({ note, quiet }: { note: NostrEvent; quiet: boolean }) {
   const content = parseContent(note);
   return (
     <span className={css['words']} data-quiet={quiet ? '' : undefined}>
-      {content.tokens.length ? <RichText content={content} interactive={false} /> : content.media.length ? (content.media[0]!.alt ?? 'A picture') : 'A note'}
+      {content.tokens.length + content.topics.length ? <RichText content={content} interactive={false} /> : content.media.length ? (content.media[0]!.alt ?? 'A picture') : 'A note'}
     </span>
   );
 }

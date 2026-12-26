@@ -15,6 +15,9 @@ export const refKey = (id: string): Key => `e:${id}`;
 
 export const byNewest = (a: NostrEvent, b: NostrEvent) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1);
 
+/** Kinds that stream by, as opposed to profiles and lists. */
+const PASSING = new Set<number>([Kind.Note, Kind.Repost, Kind.Reaction, Kind.GenericRepost]);
+
 /** In-memory source of truth. Only verified events may be added. */
 export class EventStore {
   private events = new Map<string, NostrEvent>();
@@ -94,6 +97,31 @@ export class EventStore {
     for (const w of this.filterWatchers) if (matchFilters(w.filters, e)) w.removed.push(id);
     this.onchange?.(null, id);
     this.schedule();
+  }
+
+  /**
+   * Forgets the notes and reactions that came in first, down to `max` events, without touching the disk.
+   * Whatever a screen is watching, and whatever `keep` says, stays.
+   */
+  trim(max: number, keep: (e: NostrEvent) => boolean): number {
+    let extra = this.events.size - max;
+    if (extra <= 0) return 0;
+    const watched = (e: NostrEvent) => this.keyWatchers.has(idKey(e.id)) || this.keyWatchers.has(refKey(e.id)) || e.tags.some((t) => t[0] === 'e' && t[1] && this.keyWatchers.has(refKey(t[1])));
+    let gone = 0;
+    for (const e of this.events.values()) {
+      if (extra <= 0) break;
+      if (!PASSING.has(e.kind) || watched(e) || keep(e)) continue;
+      this.events.delete(e.id);
+      this.relays.delete(e.id);
+      for (const k of indexKeys(e)) {
+        const s = this.index.get(k);
+        s?.delete(e.id);
+        if (s && !s.size) this.index.delete(k);
+      }
+      extra--;
+      gone++;
+    }
+    return gone;
   }
 
   private applyDelete(del: NostrEvent) {

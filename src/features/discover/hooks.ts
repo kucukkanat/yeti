@@ -2,15 +2,36 @@ import { useEffect, useMemo, useState } from 'react';
 import { SEARCH_RELAYS } from '@/config';
 import { useStore } from '@/lib/store';
 import { nowSeconds } from '@/lib/time';
-import { client, Kind, useContacts, useEvents, useListsReady, useMe, type NostrEvent } from '@/nostr';
+import { client, Kind, loadPacks, useContacts, useListsReady, useMe, type Filter, type NostrEvent } from '@/nostr';
+import { useScreen } from '@/ui';
 import { askRelays, lookUpAddress, pickNotes, rankPeople, readQuery, warmUp, type Lookup, type Query } from './search.ts';
 import { choosePacks, countFriends, isEcho, matchTopics, suggestPeople, suggestTopics, type Pack, type Suggestion, type TopicIdea } from './suggest.ts';
 
-/** Contact lists of the people you follow, for "followed by" counts. */
+/** Reads the store now and after every change to it, without asking relays. */
+function useStored(filter: Filter | null): NostrEvent[] {
+  const key = filter && JSON.stringify(filter);
+  const [found, setFound] = useState<{ key: string | null; events: NostrEvent[] }>({ key: null, events: [] });
+  useEffect(() => {
+    if (!key) return;
+    const f = JSON.parse(key) as Filter;
+    const read = () => setFound({ key, events: client.store.query(f) });
+    read();
+    return client.store.watch([f], read);
+  }, [key]);
+  return found.key === key ? found.events : NONE;
+}
+const NONE: NostrEvent[] = [];
+
+/** "Followed by" counts, from the lists of some of the people you follow. The lists are large and change little. */
 function useFriends(): Map<string, number> {
   const contacts = useContacts();
-  const some = useMemo(() => contacts.slice(0, 120), [contacts]);
-  const { events } = useEvents(some.length ? { kinds: [Kind.Contacts], authors: some } : null);
+  const some = useMemo(() => contacts.slice(0, 30), [contacts]);
+  // Not while the screen is only there underneath another one.
+  const { active } = useScreen();
+  useEffect(() => {
+    if (active) void client.contactLists(some);
+  }, [some, active]);
+  const events = useStored(some.length ? { kinds: [Kind.Contacts], authors: some } : null);
   return useMemo(() => countFriends(events), [events]);
 }
 
@@ -27,7 +48,15 @@ export function useIdeas(): Ideas {
   const contacts = useContacts();
   const listsReady = useListsReady();
   const muted = useStore(client.actions.muteVersion);
-  const { events, ready } = useEvents({ kinds: [Kind.FollowPack], limit: 60 });
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let on = true;
+    void loadPacks(client).then(() => on && setReady(true));
+    return () => {
+      on = false;
+    };
+  }, []);
+  const events = useStored(PACKS);
   const friends = useFriends();
   // Whoever was followed when the screen opened. Later taps keep their row, with a changed button.
   const [initial, setInitial] = useState<{ me: string | null; follows: ReadonlySet<string> } | null>(null);
@@ -38,7 +67,7 @@ export function useIdeas(): Ideas {
   useEffect(() => {
     if (!follows.size) return;
     let on = true;
-    const filter = { kinds: [Kind.Note], authors: [...follows], since: nowSeconds() - 14 * 86400, limit: 200 };
+    const filter = { kinds: [Kind.Note], authors: [...follows], since: nowSeconds() - 14 * 86400, limit: 100 };
     const seen = () => on && setRead((n) => n + 1);
     void client.loadCached(filter).then(seen);
     void client.fetch([filter]).then(seen);
@@ -61,6 +90,7 @@ export function useIdeas(): Ideas {
     };
   }, [events, friends, follows, me, muted, read, listsReady, ready]);
 }
+const PACKS: Filter = { kinds: [Kind.FollowPack] };
 const NOBODY: ReadonlySet<string> = new Set();
 
 export interface Results {

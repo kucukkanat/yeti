@@ -35,7 +35,7 @@ const PICTURE: Record<FeedMode, React.ReactNode> = {
 };
 
 export default function SettingsScreen() {
-  const { feedMode, theme, calmMotion, haptics } = usePrefs();
+  const { feedMode, theme, calmMotion, haptics, sounds } = usePrefs();
   const { useful } = useInstall();
   const account = useAccount();
   const modes: { value: FeedMode; label: string; sub: string }[] = [
@@ -94,6 +94,20 @@ export default function SettingsScreen() {
             }
           />
         )}
+        <Row
+          title="Sounds"
+          sub="Soft taps and chimes"
+          end={
+            <Switch
+              label="Sounds"
+              checked={sounds}
+              onChange={(v) => {
+                setPref('sounds', v);
+                haptic(v ? 'success' : 'tick');
+              }}
+            />
+          }
+        />
       </Group>
       <Heading>App</Heading>
       <Group>

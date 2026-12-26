@@ -166,4 +166,93 @@ describe('Timeline', () => {
     await c.actions.setMuted(b.pk, true);
     expect(texts(t)).toEqual(['note']);
   });
+
+  it('leaves out repeats, data and reposts of notes that are gone', async () => {
+    r = await relay();
+    c = makeClient([r.url], { relayOptions: { baseDelay: 30, eoseMs: 300 } });
+    const [bot, a, b] = [someone(), someone(), someone()];
+    const spam = 'Buy one, get one: the very best offer of the whole wide year';
+    const note = b.sign(1, 'original', [], now() - 500);
+    r.add(note);
+    r.add(bot.sign(1, spam, [], now() - 10));
+    r.add(bot.sign(1, `${spam} `, [], now() - 90000));
+    r.add(bot.sign(1, '{"height":1}', [], now() - 11));
+    r.add(a.sign(1, 'gm', [], now() - 20));
+    r.add(a.sign(1, 'gm', [], now() - 60));
+    r.add(a.sign(1, 'gm', [], now() - 86400));
+    r.add(a.sign(6, '', [['e', note.id]], now() - 30));
+    r.add(a.sign(6, '', [['e', 'f'.repeat(64)]], now() - 40));
+    const t = open(c.timeline('f', { filter: { kinds: [1, 6], authors: [a.pk, bot.pk] } }));
+    await until(() => t.state.get().status === 'ready' && t.state.get().items.every((i) => i.event));
+    expect(texts(t)).toEqual([spam, 'gm', 'original', 'gm']);
+  });
+
+  it('pages back without a hole when the cache reaches further for some than for others', async () => {
+    r = await relay();
+    const [busy, quiet, other] = [someone(), someone(), someone()];
+    const authors = [busy.pk, quiet.pk];
+    // One note a minute from one person, one repost a day from the other.
+    for (let i = 0; i < 150; i++) r.add(busy.sign(1, `n${i}`, [], now() - 60 * (i + 1)));
+    for (let i = 0; i < 30; i++) {
+      const note = other.sign(1, `o${i}`, [], now() - 86400 * (i + 1) - 50);
+      r.add(note);
+      r.add(quiet.sign(6, JSON.stringify(note), [['e', note.id]], now() - 86400 * (i + 1) - 10));
+    }
+    const first = makeClient([r.url]);
+    const t1 = first.timeline('home', { filter: { kinds: [1, 6], authors }, pageSize: 20 });
+    const off = t1.retain();
+    await until(() => t1.state.get().status === 'ready');
+    // Looking at one profile puts much older notes on the disk.
+    await first.fetch([{ kinds: [1, 6], authors: [quiet.pk] }]);
+    await new Promise((f) => setTimeout(f, 1200));
+    await first.db.flush();
+    off();
+    await first.destroy();
+
+    c = makeClient([r.url], { storage: first.config.storage });
+    const t = open(c.timeline('home', { filter: { kinds: [1, 6], authors }, pageSize: 20 }));
+    const whole = () => {
+      const got = texts(t);
+      expect(got).toEqual([...Array(got.length).keys()].map((i) => (i < 150 ? `n${i}` : `o${i - 150}`)));
+      return got.length;
+    };
+    await until(() => t.state.get().items.length > 0);
+    whole();
+    await until(() => t.state.get().status === 'ready');
+    // The reader follows the bottom of the list all the way.
+    for (let i = 0; i < 20 && !t.state.get().end; i++) {
+      t.setAnchor(t.state.get().items.at(-1)!.at);
+      await t.loadMore();
+      whole();
+    }
+    expect(whole()).toBe(180);
+    expect(t.state.get().newCount).toBe(0);
+  });
+
+  it('shows my own note from last time, and what others wrote meanwhile below it', async () => {
+    r = await relay();
+    const a = someone();
+    r.add(a.sign(1, 'old', [], now() - 5000));
+    const first = makeClient([r.url]);
+    const me = await first.session.createAccount();
+    const filter = { kinds: [1, 6], authors: [a.pk, me] };
+    const t1 = first.timeline('home', { filter });
+    const off = t1.retain();
+    await until(() => t1.state.get().status === 'ready');
+    await new Promise((f) => setTimeout(f, 1200));
+    await first.db.set('range:home', { from: 0, to: now() - 4000 });
+    const mine = await first.actions.post({ content: 'mine' });
+    await first.db.flush();
+    off();
+    await first.destroy();
+    r.add(a.sign(1, 'meanwhile', [], now() - 2000));
+    c = makeClient([r.url], { storage: first.config.storage });
+    // Same person, as after a restart.
+    Object.defineProperty(c.session, 'pubkey', { get: () => mine.pubkey });
+    const t = open(c.timeline('home', { filter }));
+    await until(() => t.state.get().items.length > 0);
+    expect(texts(t)[0]).toBe('mine');
+    await until(() => texts(t).length === 3);
+    expect(texts(t)).toEqual(['mine', 'meanwhile', 'old']);
+  });
 });

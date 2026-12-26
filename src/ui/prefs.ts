@@ -9,11 +9,13 @@ export interface Prefs {
   /** Short fades instead of movement, also when the phone itself does not ask for it. */
   calmMotion: boolean;
   haptics: boolean;
+  /** Soft taps and chimes. Off unless asked for. */
+  sounds: boolean;
 }
 
 const KEY = `${STORAGE_PREFIX}:prefs`;
 const read = (): Prefs => {
-  const base: Prefs = { feedMode: 'deck', theme: 'system', calmMotion: false, haptics: true };
+  const base: Prefs = { feedMode: 'deck', theme: 'system', calmMotion: false, haptics: true, sounds: false };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
     return {
@@ -21,6 +23,7 @@ const read = (): Prefs => {
       theme: raw.theme === 'light' || raw.theme === 'dark' ? raw.theme : base.theme,
       calmMotion: raw.calmMotion === true,
       haptics: raw.haptics !== false,
+      sounds: raw.sounds === true,
     };
   } catch {
     return base;

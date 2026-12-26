@@ -1,11 +1,26 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { useProfile } from '../nostr/hooks.ts';
 import css from './Avatar.module.css';
 
 /** One mascot, a flock of people: anyone without a picture gets a yeti of their own, chosen by their public key. */
 const FLOCK = 24;
-export const flockImage = (pubkey: string) =>
-  `${import.meta.env.BASE_URL}flock/${String((parseInt(pubkey.slice(6, 12), 16) || 0) % FLOCK).padStart(2, '0')}.webp`;
+const which = (pubkey: string) => (parseInt(pubkey.slice(6, 12), 16) || 0) % FLOCK;
+export const flockImage = (pubkey: string) => `${import.meta.env.BASE_URL}flock/${String(which(pubkey)).padStart(2, '0')}.webp`;
+
+/** Closed eyes for the whole flock are one small sheet, six across. Everyone blinks in their own time. */
+const lids = (pubkey: string): CSSProperties => {
+  const n = which(pubkey);
+  const own = parseInt(pubkey.slice(12, 16), 16) || 0;
+  return {
+    backgroundImage: `url(${import.meta.env.BASE_URL}flock/lids.webp)`,
+    backgroundPosition: `${(n % 6) * 20}% ${(Math.floor(n / 6) * 100) / 3}%`,
+    animationDuration: `${3.4 + (own % 37) / 10}s`,
+    animationDelay: `${-(own % 61) / 10}s`,
+  };
+};
+
+/** Addresses that did not work in this session. There is no point in asking for every note again. */
+const dead = new Set<string>();
 
 interface Props {
   pubkey: string;
@@ -17,9 +32,18 @@ interface Props {
 export const Avatar = memo(function Avatar({ pubkey, size = 46, perched = false }: Props) {
   const { picture } = useProfile(pubkey);
   const [broken, setBroken] = useState<string>();
-  const src = broken === picture ? undefined : picture;
+  /** The picture that has loaded, or that takes so long that a yeti steps in for it. */
+  const [state, setState] = useState<{ src: string; is: 'loaded' | 'slow' }>();
+  const src = broken === picture || (picture && dead.has(picture)) ? undefined : picture;
+  const settled = !src || state?.src === src;
+  useEffect(() => {
+    if (settled) return;
+    const t = setTimeout(() => setState({ src, is: 'slow' }), 1500);
+    return () => clearTimeout(t);
+  }, [src, settled]);
+  const standIn = src && state?.src === src && state.is === 'slow' ? { backgroundImage: `url(${flockImage(pubkey)})`, backgroundSize: 'cover' } : undefined;
   return (
-    <span className={perched ? css['perched'] : css['round']} style={{ width: size, height: size }} data-avatar={src ? 'photo' : 'yeti'}>
+    <span className={perched ? css['perched'] : css['round']} style={{ width: size, height: size, ...standIn }} data-avatar={src ? 'photo' : 'yeti'} data-who={pubkey}>
       <img
         key={src ?? 'yeti'}
         src={src ?? flockImage(pubkey)}
@@ -27,8 +51,10 @@ export const Avatar = memo(function Avatar({ pubkey, size = 46, perched = false 
         loading="lazy"
         decoding="async"
         draggable={false}
-        onError={src ? () => setBroken(src) : (e) => (e.currentTarget.style.visibility = 'hidden')}
+        onLoad={src ? () => setState({ src, is: 'loaded' }) : undefined}
+        onError={src ? () => (dead.add(src), setBroken(src)) : (e) => (e.currentTarget.style.visibility = 'hidden')}
       />
+      {perched && !src && <span className={css['lids']} style={lids(pubkey)} />}
     </span>
   );
 });

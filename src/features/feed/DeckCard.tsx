@@ -1,8 +1,8 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { links } from '@/app';
 import { longTime } from '@/lib/time';
-import { parseContent, useEvent, useProfile, type NostrEvent, type TimelineItem } from '@/nostr';
-import { authorTint, Avatar, Button, Link, MediaGrid, Name, NoteActions, NoteTime, Quotes, RichText, useNavigate } from '@/ui';
+import { parseContent, useEvent, useProfile, type NostrEvent, type ParsedContent, type TimelineItem } from '@/nostr';
+import { authorTint, Avatar, Button, Link, MediaGrid, Name, NoteActions, NoteTime, Quotes, RichText, Sensitive, useCovered, useNavigate } from '@/ui';
 import css from './deck.module.css';
 
 /** Text sizes from the poster look down to comfortable reading. */
@@ -11,10 +11,10 @@ const SIZES = [39, 34, 29, 25, 21, 19];
 const fitted = new Map<string, { size: number; cut: boolean }>();
 
 /** Picks the largest text size that fits, then cuts what still does not. */
-function useFit(note: NostrEvent, height: number) {
+function useFit(note: NostrEvent, height: number, covered: boolean) {
   const body = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLDivElement>(null);
-  const key = `${note.id}:${height}`;
+  const key = `${note.id}:${height}${covered ? ':covered' : ''}`;
   const [cut, setCut] = useState(() => fitted.get(key)?.cut ?? false);
   useLayoutEffect(() => {
     let live = true;
@@ -29,8 +29,8 @@ function useFit(note: NostrEvent, height: number) {
         t.toggleAttribute('data-cut', clip);
       };
       if (!f) {
-        // Links are drawn small, so their length does not count.
-        const n = note.content.replace(/https?:\/\/\S+/g, '').length;
+        // Links and lists of topics are drawn small, so their length does not count.
+        const n = covered ? 0 : parseContent(note).tokens.reduce((sum, x) => sum + (x.type === 'text' ? x.text.length : x.type === 'break' ? 8 : 10), 0);
         // Skip sizes that cannot work, to save layouts.
         let i = n > 700 ? 4 : n > 380 ? 3 : n > 230 ? 1 : 0;
         put(SIZES[i]!, false);
@@ -51,8 +51,17 @@ function useFit(note: NostrEvent, height: number) {
     return () => {
       live = false;
     };
-  }, [key, note]);
+  }, [key, note, covered]);
   return { body, text, cut };
+}
+
+/** A picture takes the height its shape asks for, and more when there is nothing else on the card. It gives way to words. */
+function photoHeight({ media, tokens }: ParsedContent): number {
+  const { width, height } = media[0]!;
+  const alone = !tokens.some((t) => t.type !== 'quote');
+  if (media.length > 1) return alone ? 420 : 300;
+  if (!width || !height) return alone ? 400 : 270;
+  return Math.round(Math.min(alone ? 560 : 460, Math.max(200, (342 * height) / width)));
 }
 
 /** One note, filling the screen. The parent moves `data-part` elements while scrolling. */
@@ -71,7 +80,8 @@ function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: 
   const go = useNavigate();
   const { name } = useProfile(note.pubkey);
   const content = parseContent(note);
-  const { body, text, cut } = useFit(note, height);
+  const covered = useCovered(note.id, content);
+  const { body, text, cut } = useFit(note, height, covered);
   const tint = authorTint(note.pubkey, shaded);
   return (
     <article className={css['card']} data-part="card" data-note={note.id} data-press="" aria-current={current || undefined} {...tint}>
@@ -82,11 +92,11 @@ function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: 
             <Avatar pubkey={note.pubkey} />
           </span>
         </Link>
-        <span className={css['names']}>
-          <Link to={links.profile(note.pubkey)} stop className={css['name']}>
+        <span className={css['names']} data-part="names">
+          <Link to={links.profile(note.pubkey)} stop className={css['name']} data-part="name">
             {name}
           </Link>
-          <span className={css['when']}>
+          <span className={css['when']} data-part="when">
             <Link to={links.note(note)} stop aria-label={longTime(note.created_at)}>
               <NoteTime note={note} />
             </Link>
@@ -101,7 +111,9 @@ function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: 
       </div>
       <div ref={body} className={css['body']}>
         <div ref={text} className={css['big']} data-part="text">
-          <RichText content={content} inherit chips />
+          <Sensitive id={note.id} content={content}>
+            <RichText content={content} inherit chips />
+          </Sensitive>
         </div>
         {cut && (
           <Button look="plain" className={css['rest']} onClick={() => go(links.note(note))}>
@@ -109,9 +121,9 @@ function Filled({ note, by, height, current, shaded }: { note: NostrEvent; by?: 
           </Button>
         )}
         <div className={css['extras']} data-part="media">
-          <Quotes content={content} />
-          {content.media.length > 0 && (
-            <div className={css['photo']}>
+          {!covered && <Quotes content={content} />}
+          {!covered && content.media.length > 0 && (
+            <div className={css['photo']} style={{ '--photo': `${photoHeight(content)}px` } as React.CSSProperties}>
               <MediaGrid media={content.media} fill />
             </div>
           )}

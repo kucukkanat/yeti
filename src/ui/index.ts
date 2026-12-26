@@ -11,6 +11,7 @@ export { MediaGrid } from './Media.tsx';
 export { celebrate, like, MoreButton, NoteActions, repost } from './note/NoteActions.tsx';
 export { NoteMenu, removeNote } from './note/NoteMenu.tsx';
 export { Quote, QuoteCard, Quotes } from './note/Quote.tsx';
+export { Sensitive, useCovered } from './note/Sensitive.tsx';
 export { FoldedText, NoteRow, NoteTime } from './note/NoteRow.tsx';
 export { prefs, reducedMotion, setPref, useFeedMode, usePrefs, type FeedMode, type ThemeChoice } from './prefs.ts';
 export { Name, RichText } from './RichText.tsx';

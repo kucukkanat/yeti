@@ -169,7 +169,9 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
       if (handle) off.push(attachDrag(handle, { axis: 'y', mouse: true }, { ...handlers, canStart: free }));
       off.push(attachPull(node, { ...handlers, onstart: () => (from = Math.max(0, slide.hold())) }));
     } else {
-      off.push(attachDrag(node, { axis: 'x', direction: 1 }, { ...handlers, canStart: (e) => free() && !scrollsSideways(e.target, node) }));
+      // While it moves it can be caught anywhere, also beside it.
+      const mine = (e: PointerEvent) => (slide.running ? !latest.current.entry.exiting : node.contains(e.target as Node));
+      off.push(attachDrag(node.parentElement!, { axis: 'x', direction: 1 }, { ...handlers, canStart: (e) => free() && mine(e) && !scrollsSideways(e.target, node) }));
     }
     return () => off.forEach((f) => f());
   }, [sheet]);

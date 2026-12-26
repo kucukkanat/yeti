@@ -12,6 +12,7 @@ import { Name, RichText } from '../RichText.tsx';
 import { useNavigate } from '../screen-context.ts';
 import { MoreButton, NoteActions } from './NoteActions.tsx';
 import { Quotes } from './Quote.tsx';
+import { Sensitive } from './Sensitive.tsx';
 import css from './note.module.css';
 
 /** Age of a note, or what is happening to it while it is on its way out. */
@@ -22,6 +23,24 @@ export function NoteTime({ note }: { note: NostrEvent }) {
   return <>{shortTime(note.created_at)}</>;
 }
 
+const openings = new WeakMap<ParsedContent, ParsedContent>();
+/** Enough of a very long note to fill the folded lines, so that rows of essays stay cheap. */
+function opening(content: ParsedContent): ParsedContent {
+  if (content.text.length < 1500 && content.tokens.length < 80) return content;
+  let short = openings.get(content);
+  if (!short) {
+    let n = 0;
+    const tokens: ParsedContent['tokens'] = [];
+    for (const t of content.tokens) {
+      if (n > 1200 || tokens.length > 60) break;
+      tokens.push(t.type === 'text' ? { ...t, text: t.text.slice(0, 1200) } : t);
+      n += t.type === 'text' ? t.text.length : 20;
+    }
+    openings.set(content, (short = { ...content, tokens, topics: [] }));
+  }
+  return short;
+}
+
 /** Text of a note, folded when it is very long. */
 export function FoldedText({ content }: { content: ParsedContent }) {
   const [open, setOpen] = useState(false);
@@ -29,7 +48,7 @@ export function FoldedText({ content }: { content: ParsedContent }) {
   return (
     <>
       <span className={`${css['text']} ${long && !open ? css['folded'] : ''}`}>
-        <RichText content={content} />
+        <RichText content={long && !open ? opening(content) : content} />
       </span>
       {long && (
         <Pressable
@@ -68,23 +87,25 @@ export const NoteRow = memo(function NoteRow({ note, repostedBy, actions = true 
           </span>
         )}
         <span className={css['head']}>
-          <Link to={links.profile(note.pubkey)} stop className={css['name']}>
+          <Link to={links.profile(note.pubkey)} stop className={css['name']} data-part="name">
             {profile.name}
           </Link>
-          <Link to={links.note(note)} stop className={css['time']} aria-label={longTime(note.created_at)}>
+          <Link to={links.note(note)} stop className={css['time']} data-part="when" aria-label={longTime(note.created_at)}>
             <NoteTime note={note} />
           </Link>
           {actions && <MoreButton note={note} size={20} className={css['corner']} />}
         </span>
-        <div data-part="text">
-          <FoldedText content={content} />
-        </div>
-        <Quotes content={content} />
-        {content.media.length > 0 && (
-          <div className={css['media']}>
-            <MediaGrid media={content.media} />
+        <Sensitive id={note.id} content={content}>
+          <div data-part="text">
+            <FoldedText content={content} />
           </div>
-        )}
+          <Quotes content={content} />
+          {content.media.length > 0 && (
+            <div className={css['media']}>
+              <MediaGrid media={content.media} />
+            </div>
+          )}
+        </Sensitive>
         {actions && <NoteActions note={note} size={21} onReply={() => go(`${links.note(note)}?reply=1`)} />}
       </div>
     </article>

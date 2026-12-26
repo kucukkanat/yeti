@@ -8,6 +8,8 @@ export interface Snapshot {
   text: DOMRect | undefined;
   size: number;
   color: string;
+  /** What the feed itself was painted on. */
+  paper: string;
 }
 const part = (root: Element, name: string) => root.querySelector<HTMLElement>(`[data-part="${name}"]`);
 
@@ -22,6 +24,7 @@ export function snapshot(root: HTMLElement, id: string | undefined): Snapshot | 
     text: text?.getBoundingClientRect(),
     size: text ? parseFloat(getComputedStyle(text).fontSize) : 18,
     color: getComputedStyle(note).getPropertyValue('--tint'),
+    paper: getComputedStyle(root).getPropertyValue('--bg'),
   };
 }
 
@@ -60,6 +63,14 @@ export function morph(root: HTMLElement, s: Snapshot, to: 'deck' | 'perched') {
   } else {
     // Above the backdrop, below the cards.
     root.insertBefore(box, root.querySelector('[data-scroller]'));
+    // The page of the list stays behind a moment longer, so light does not turn to dark at once.
+    const paper = document.createElement('div');
+    paper.setAttribute('aria-hidden', 'true');
+    paper.style.cssText = `position:absolute;inset:0;pointer-events:none;background:${s.paper}`;
+    root.insertBefore(paper, box);
+    void move(paper).set({ opacity: 1 }).to({ opacity: 0 }, { spring: 'gentle' }).then(() => paper.remove());
+    const names = part(note, 'names');
+    if (names) void move(names).set({ opacity: 0 }).to({ opacity: 1 }, { spring: 'gentle', delay: 120 });
     note.style.background = 'transparent';
     void move(box)
       .set(start)

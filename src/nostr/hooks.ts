@@ -42,6 +42,14 @@ export function useEvent(id: string | undefined, hints?: string[], author?: stri
   return useSyncExternalStore(subscribe, get, get);
 }
 
+/** Something with an address, such as an article, fetched when missing. */
+export function useAddress(a: { kind: number; pubkey: string; identifier: string; relays?: string[] }): NostrEvent | undefined {
+  const { kind, pubkey, identifier } = a;
+  const relays = a.relays?.join(' ') ?? '';
+  useEffect(() => client.needAddress({ kind, pubkey, identifier, relays: relays ? relays.split(' ') : [] }), [kind, pubkey, identifier, relays]);
+  return useReplaceable(kind, pubkey, identifier);
+}
+
 export function useNoteStats(id: string): NoteStats {
   const subscribe = useCallback((cb: () => void) => client.watchStats(id, cb), [id]);
   const get = () => client.noteStats(id);
@@ -71,8 +79,7 @@ export function useContacts(pubkey?: string | null): string[] {
   const who = pubkey === undefined ? me : pubkey;
   const event = useReplaceable(Kind.Contacts, who);
   useEffect(() => {
-    if (who && who !== me && !client.store.replaceable(Kind.Contacts, who))
-      void client.loadCached({ kinds: [Kind.Contacts], authors: [who] }).then(() => client.fetch([{ kinds: [Kind.Contacts], authors: [who] }], { relays: [...client.router.indexers, ...client.router.defaults] }));
+    if (who && who !== me) void client.contactLists([who]);
   }, [who, me]);
   return who && event ? client.actions.contactsOf(who) : NONE;
 }

@@ -41,3 +41,31 @@
 .perched[data-avatar='photo'] img {
   border-radius: 50% 50% 0 0 / 50% 50% 0 0;
 }
+.lids {
+  position: absolute;
+  left: 26.56%;
+  top: 39.06%;
+  width: 40.63%;
+  height: 21.88%;
+  background-size: 600% 400%;
+  opacity: 0;
+  animation: blink 5s steps(1) infinite;
+}
+@keyframes blink {
+  0%,
+  96% {
+    opacity: 0;
+  }
+  96.5%,
+  99% {
+    opacity: 1;
+  }
+}
+:global([data-calm]) .lids {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lids {
+    animation: none !important;
+  }
+}

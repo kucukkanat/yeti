@@ -3,6 +3,29 @@
   inset: 0;
   overflow: clip;
 }
+/* Stands behind the message at the bottom (Toast.module.css), from the middle of it up. */
+.cheer {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 134px;
+  height: 160px;
+  display: grid;
+  align-items: end;
+  /* Beside the words of a short note rather than over them. */
+  padding-left: 120px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.cheer > * {
+  pointer-events: auto;
+  width: fit-content;
+  margin: 0 auto;
+}
+:global([data-beside]) .cheer {
+  display: none;
+}
 /* Shows around a card that tilts away. */
 .wash {
   position: absolute;

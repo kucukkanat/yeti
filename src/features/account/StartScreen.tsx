@@ -1,24 +1,24 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nav } from '@/app';
-import { client, Kind, useContacts, useEvents } from '@/nostr';
-import { Button, EmptyState, Icon, Screen, toastError } from '@/ui';
+import { useStore } from '@/lib/store';
+import { client, useContacts } from '@/nostr';
+import { Button, EmptyState, Icon, Mascot, Screen, toastError, type MascotPose } from '@/ui';
 import { burst, Count, haptic, move } from '@/ui/motion';
 import css from './account.module.css';
-import { choosePacks, type Pack } from './packs.ts';
+import { starters, type Pack } from './packs.ts';
 import { colorsOf, Flock, Foot } from './parts.tsx';
 import { paths } from './paths.ts';
 
 /** First step after Start: a feed with nobody in it is a poor welcome. */
 export default function StartScreen() {
-  const { events, ready } = useEvents({ kinds: [Kind.FollowPack], limit: 60 });
-  // Groups arrive over a second or two. Those already on screen keep their place, so nothing moves under a finger.
-  const [order, setOrder] = useState<string[]>([]);
-  const found = useMemo(() => choosePacks(events, client.actions.isMuted), [events]);
-  const fresh = found.filter((p) => !order.includes(p.id));
-  if (fresh.length) setOrder([...order, ...fresh.map((p) => p.id)]);
-  const packs = order.flatMap((id) => found.find((p) => p.id === id) ?? []);
+  const { packs, ready } = useStore(starters.state);
+  useEffect(() => starters.prepare(), []);
   const following = useContacts();
-  const waiting = !ready && packs.length < 3;
+  const waiting = !ready;
+  // He is glad about every group that gets followed, and looks up when one goes again.
+  const groups = packs.filter((p) => p.people.every((x) => following.includes(x))).length;
+  const [mood, setMood] = useState<{ pose: MascotPose; n: number; groups: number }>({ pose: 'happy', n: 0, groups });
+  if (mood.groups !== groups) setMood({ pose: groups > mood.groups ? 'happy' : 'startled', n: mood.n + 1, groups });
   return (
     <Screen
       title="People to follow"
@@ -33,20 +33,23 @@ export default function StartScreen() {
     >
       <div className={css['stack']} style={{ paddingBottom: 20 }}>
         <h2 className={css['big']}>Who do you want to hear from?</h2>
-        <p className={css['lead']}>
-          {following.length ? (
-            <>
-              You follow <Count value={following.length} /> {following.length === 1 ? 'person' : 'people'}. You can change this any time.
-            </>
-          ) : (
-            'Follow a group to fill your feed. You can change this any time.'
-          )}
-        </p>
+        <div className={css['hello']}>
+          <p className={css['lead']}>
+            {following.length ? (
+              <>
+                You follow <Count value={following.length} /> {following.length === 1 ? 'person' : 'people'}. You can change this any time.
+              </>
+            ) : (
+              'Follow a group to fill your feed. You can change this any time.'
+            )}
+          </p>
+          <Mascot size={92} react={mood} />
+        </div>
       </div>
       {packs.map((p) => (
         <PackCard key={p.id} pack={p} following={following} />
       ))}
-      {waiting && [0, 1, 2].slice(packs.length).map((i) => <div key={i} className={`${css['pack']} ${css['blankPack']}`} />)}
+      {waiting && [0, 1, 2].map((i) => <div key={i} className={`${css['pack']} ${css['blankPack']}`} />)}
       {ready && !packs.length && (
         <EmptyState pose="search" title="No groups to show right now">
           Carry on, and find people in Discover later.

@@ -3,6 +3,7 @@ import { links, nav, useRoute } from '@/app';
 import { client, nevent, parseEntity, uploadBlob, useEvent, useMe, useProfile } from '@/nostr';
 import { Avatar, Button, haptic, IconButton, QuoteCard, Screen, Spinner, toast, toastError, useScreen } from '@/ui';
 import css from './compose.module.css';
+import { cheer, firstNote } from './Cheer';
 import { draftKey, drafts } from './drafts';
 import { PictureCard, Pick, Ring } from './ComposeParts';
 import { flyToFeed } from './fly';
@@ -128,7 +129,10 @@ export default function ComposeScreen() {
       const off = client.store.watch([{ kinds: [1], authors: [me] }], (c) => c.added.forEach((e) => toFeed && expectLanding(e)));
       await client.actions.post({ content, imeta, ...(replyTo ? { replyTo } : {}), ...(quote ? { quote } : {}) }).finally(off);
       void drafts.clear(me, key).catch(() => undefined);
-      if (!toFeed) toast(replyTo ? 'Reply sent' : 'Posted');
+      const first = !replyTo && (await firstNote(client, me).catch(() => false));
+      if (first && toFeed) cheer();
+      if (first) toast('Your first note is out', { ms: 3600 });
+      else if (!toFeed) toast(replyTo ? 'Reply sent' : 'Posted');
     } catch (e) {
       // Signing was refused or failed: nothing left this device. Keep the words and offer them again.
       await drafts.save(me, key, back).catch(() => undefined);

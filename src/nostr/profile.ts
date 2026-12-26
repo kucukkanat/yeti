@@ -58,7 +58,10 @@ export function parseProfile(pubkey: string, event: NostrEvent | undefined): Pro
   } catch {
     // Unreadable profile: show the short id.
   }
-  const name = cleanLine(raw['display_name'], 60) || cleanLine(raw['name'], 60);
+  // Custom emoji in names would need pictures; without them only their codes are left.
+  const codes = new Set(event.tags.flatMap((t) => (t[0] === 'emoji' && t[1] ? [t[1]] : [])));
+  const plain = (v: unknown) => (typeof v === 'string' && codes.size ? v.replace(/:([\w-]+):/g, (m, c: string) => (codes.has(c) ? '' : m)) : v);
+  const name = cleanLine(plain(raw['display_name']), 60) || cleanLine(plain(raw['name']), 60);
   const address = cleanLine(raw['nip05'], 100).replace(/^_@/, '');
   const picture = safeUrl(raw['picture']);
   const banner = safeUrl(raw['banner']);

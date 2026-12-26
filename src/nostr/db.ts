@@ -1,7 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
 import type { NostrEvent, Filter } from './types.ts';
-import { isReplaceable, isAddressable, Kind } from './types.ts';
+import { isReplaceable, Kind } from './types.ts';
 import type { PublishJob } from './publish-queue.ts';
+import { nowSeconds } from '../lib/time.ts';
 
 interface Row {
   id: string;
@@ -20,9 +21,36 @@ interface Schema extends DBSchema {
   kv: { key: string; value: unknown };
 }
 
+/**
+ * Walks back through time in growing windows. One request per window is many times faster than a cursor,
+ * which needs a round trip for every row. Resolves with how far back the answer is complete, 0 for all of it.
+ */
+async function newestFirst(read: (from: number, to: number) => Promise<Row[]>, since: number, until: number, limit: number, maxScan: number, take: (r: Row) => boolean): Promise<number> {
+  let to = Math.min(until, nowSeconds() + 86400);
+  let left = limit;
+  let scanned = 0;
+  for (let span = 3 * 3600; to >= since && left > 0 && scanned < maxScan; span *= 4) {
+    const from = span > 2e7 ? since : Math.max(since, to - span);
+    const rows = await read(from, to);
+    scanned += rows.length;
+    for (let i = rows.length - 1; i >= 0; i--) if (take(rows[i]!) && --left === 0) return rows[i]!.at;
+    to = from - 1;
+  }
+  return to < since ? 0 : to + 1;
+}
+
 /** Ephemeral-by-nature events that are not worth disk space. */
 const SKIP = new Set<number>([Kind.BlossomAuth, 22242, 27235]);
 const MAX_ROWS = 12000;
+/** Most rows of a kind. Lists of people followed are up to a hundred times the size of a note. */
+const SHARES: [kind: number, max: number][] = [
+  [Kind.Contacts, 100],
+  [Kind.FollowPack, 150],
+  [Kind.Reaction, 5000],
+  [Kind.Profile, 3000],
+  [Kind.RelayList, 3000],
+  [Kind.DmRelays, 2000],
+];
 
 /** IndexedDB copy of the event store, the publish queue and small app state. Every call degrades to a no-op if storage is blocked. */
 export class Database {
@@ -65,6 +93,10 @@ export class Database {
   private schedule() {
     this.timer ??= setTimeout(() => void this.flush(), 400);
   }
+  /** Lets filters be read again, after something was dropped from memory. */
+  forgetReads() {
+    this.loaded.clear();
+  }
   async flush(): Promise<void> {
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -101,6 +133,9 @@ export class Database {
     try {
       const tx = db.transaction('events', 'readonly');
       const rows = new Map<string, NostrEvent>();
+      /** Kinds and authors are read one by one. Where one of them stopped early, older ones of the others would leave a hole. */
+      let edge = 0;
+      const deep = (at: number) => (edge = Math.max(edge, at));
       const take = (r: Row | undefined) => {
         if (!r) return false;
         if (filter.kinds && !filter.kinds.includes(r.kind)) return false;
@@ -117,57 +152,55 @@ export class Database {
         const found = await Promise.all(refs.map((r) => tx.store.index('refs').getAll(r, 1000)));
         for (const r of found.flat()) take(r);
       } else if (authors && authors.size <= 40 && filter.kinds) {
-        const jobs = [...authors].flatMap((a) =>
-          filter.kinds!.map(async (k) => {
-            let left = isReplaceable(k) ? 1 : limit;
-            let c = await tx.store.index('author').openCursor(IDBKeyRange.bound([a, k, since], [a, k, until]), 'prev');
-            while (c && left > 0) {
-              if (take(c.value)) left--;
-              c = await c.continue();
-            }
-          }),
-        );
-        await Promise.all(jobs);
-      } else if (filter.kinds) {
         await Promise.all(
-          filter.kinds.map(async (k) => {
-            let left = limit;
-            let scanned = 0;
-            let c = await tx.store.index('kind').openCursor(IDBKeyRange.bound([k, since], [k, until]), 'prev');
-            while (c && left > 0 && scanned++ < 3000) {
-              if (take(c.value)) left--;
-              c = await c.continue();
-            }
-          }),
+          [...authors].flatMap((a) =>
+            filter.kinds!.map(async (k) => {
+              const range = (from: number, to: number) => tx.store.index('author').getAll(IDBKeyRange.bound([a, k, from], [a, k, to]));
+              if (isReplaceable(k)) take((await range(since, until)).at(-1));
+              else deep(await newestFirst(range, since, until, limit, Infinity, take));
+            }),
+          ),
         );
+      } else if (filter.kinds) {
+        await Promise.all(filter.kinds.map(async (k) => deep(await newestFirst((from, to) => tx.store.index('kind').getAll(IDBKeyRange.bound([k, from], [k, to])), since, until, limit, 3000, take))));
       }
-      return [...rows.values()].sort((a, b) => b.created_at - a.created_at);
+      return [...rows.values()].filter((e) => e.created_at >= edge || isReplaceable(e.kind)).sort((a, b) => b.created_at - a.created_at);
     } catch {
       return [];
     }
   }
 
-  /** Drops the oldest notes and reactions once the cache is large. Keeps profiles, lists and the owner's events. */
+  /**
+   * Keeps the cache to a size that opens quickly. The owner's events always stay. Of the rest, each kind has its
+   * share, and beyond the total the oldest reactions, reposts and notes go first.
+   */
   async prune(): Promise<void> {
     const db = await this.dbp;
     if (!db) return;
     try {
-      let extra = (await db.count('events')) - MAX_ROWS;
-      if (extra <= 0) return;
-      const tx = db.transaction('events', 'readwrite');
-      for (const kind of [Kind.Reaction, Kind.Repost, Kind.Note]) {
-        let c = await tx.store.index('kind').openCursor(IDBKeyRange.bound([kind, 0], [kind, Number.MAX_SAFE_INTEGER]));
-        while (c && extra > 0) {
-          if (!c.value.own && !isReplaceable(kind) && !isAddressable(kind)) {
+      const tx = db.transaction('events', 'readwrite', { durability: 'relaxed' });
+      const kinds = tx.store.index('kind');
+      const span = (kind: number) => IDBKeyRange.bound([kind, 0], [kind, Number.MAX_SAFE_INTEGER]);
+      const drop = async (kind: number, extra: number) => {
+        let left = extra;
+        let c = left > 0 ? await kinds.openCursor(span(kind)) : null;
+        while (c && left > 0) {
+          if (!c.value.own) {
             await c.delete();
-            extra--;
+            left--;
           }
           c = await c.continue();
         }
-      }
+        return extra - left;
+      };
+      for (const [kind, max] of SHARES) await drop(kind, (await kinds.count(span(kind))) - max);
+      let extra = (await tx.store.count()) - MAX_ROWS;
+      for (const kind of [Kind.Reaction, Kind.Repost, Kind.Note]) if (extra > 0) extra -= await drop(kind, extra);
       await tx.done;
+      // What was read before may be gone, and what is gone from memory may have to be read again.
+      this.loaded.clear();
     } catch {
-      // Try again next start.
+      // Try again later.
     }
   }
 

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { links } from '@/app';
 import { longTime } from '@/lib/time';
 import { parseContent, useNoteStats, useProfile, type NostrEvent } from '@/nostr';
-import { authorTint, Avatar, Count, FoldedText, Icon, like, Link, MediaGrid, MoreButton, NoteTime, Pressable, Quotes, useFeedMode } from '@/ui';
+import { authorTint, Avatar, Count, FoldedText, Icon, like, Link, MediaGrid, MoreButton, NoteTime, Pressable, Quotes, Sensitive, useFeedMode } from '@/ui';
 import css from './thread.module.css';
 
 interface Props {
@@ -26,20 +26,22 @@ export const ReplyItem = memo(function ReplyItem({ note, depth = 0, chosen = fal
   const body = (
     <>
       <span className={css['by']}>
-        <Link to={links.profile(note.pubkey)} stop className={css['name']}>
+        <Link to={links.profile(note.pubkey)} stop className={css['name']} data-part="name">
           {name}
         </Link>
         <Link to={links.note(note)} stop className={css['time']} aria-label={longTime(note.created_at)}>
           <NoteTime note={note} />
         </Link>
       </span>
-      <FoldedText content={content} />
-      <Quotes content={content} />
-      {content.media.length > 0 && (
-        <div className={css['media']}>
-          <MediaGrid media={content.media} />
-        </div>
-      )}
+      <Sensitive id={note.id} content={content}>
+        <FoldedText content={content} />
+        <Quotes content={content} />
+        {content.media.length > 0 && (
+          <div className={css['media']}>
+            <MediaGrid media={content.media} />
+          </div>
+        )}
+      </Sensitive>
     </>
   );
   return (

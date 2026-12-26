@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { backupFile, backupFileName, findBackup, passwordProblem, suggestPassword } from '@/features/account/backup';
 import { applyChanges, parseConnections } from '@/features/account/connections';
 import { classify } from '@/features/account/credentials';
-import { choosePacks } from '@/features/account/packs';
 import { squareOf } from '@/features/account/photo';
 import { platformOf } from '@/features/account/platform';
 import { isAddress, nameFields, rawProfile, webAddress } from '@/features/account/profile-fields';
@@ -103,23 +102,6 @@ describe('profile fields', () => {
     expect(JSON.parse(r.received.find((e) => e.kind === 0)!.content)).toEqual({ name: 'new', lud16: 'keep@me' });
     await c.destroy();
     await r.stop();
-  });
-});
-
-describe('packs', () => {
-  const people = (n: number) => Array.from({ length: n }, () => ['p', someone().pk]);
-  it('shows one decent pack per author', () => {
-    const [a, b, c] = [someone(), someone(), someone()];
-    const out = choosePacks([
-      a.sign(39089, '', [['d', '1'], ['title', 'Old one'], ...people(5)], 100),
-      a.sign(39089, '', [['d', '2'], ['title', 'New one'], ...people(5)], 200),
-      b.sign(39089, '', [['d', '1'], ['title', 'Lonely'], ...people(1)]),
-      b.sign(39089, '', [['d', '2'], ...people(5)]),
-      c.sign(39089, '', [['d', '1'], ['title', 'Described'], ['description', 'Hello'], ...people(4), ['p', 'junk']], 50),
-    ]);
-    expect(out.map((p) => p.title)).toEqual(['Described', 'New one']);
-    expect(out[0]!.people).toHaveLength(4);
-    expect(choosePacks([a.sign(39089, '', [['title', 'Muted'], ...people(5)])], (p) => p === a.pk)).toEqual([]);
   });
 });
 

@@ -18,8 +18,13 @@ function Form({ me }: { me: string }) {
   const [busy, setBusy] = useState(false);
   const photo = useRef<Promise<string> | null>(null);
   const something = !!name.trim() || picked;
+  // Each group followed added notes to the feed behind this screen. It opens at the newest of them.
+  const leave = () => {
+    client.showAll(`home:${me}`);
+    nav.popToRoot(() => nav.switchTab('home'));
+  };
   const done = async () => {
-    if (!something) return nav.popToRoot();
+    if (!something) return leave();
     setBusy(true);
     try {
       // A photo that failed has already said so, and must not hold back the name.
@@ -27,7 +32,7 @@ function Form({ me }: { me: string }) {
       const n = name.trim();
       if (n || picture) await client.actions.updateProfile({ ...(n ? { name: n, display_name: n } : {}), ...(picture ? { picture } : {}) });
       haptic('success');
-      nav.popToRoot();
+      leave();
     } catch (e) {
       toastError(e);
       setBusy(false);

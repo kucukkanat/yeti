@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
+import { memo, startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useEvent, useProfile, type TimelineItem, type TimelineState } from '@/nostr';
 import { Avatar, calm, EmptyState, hop, move, NoteRow, Pressable, Spinner } from '@/ui';
 import { keepPlace, type RowLayout } from './layout';
@@ -30,6 +30,9 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   const list = useRef<HTMLDivElement>(null);
   const flock = useRef<HTMLDivElement>(null);
   const [, redraw] = useReducer((n: number) => n + 1, 0);
+  /** The first picture needs only what can be seen; the rows around it follow. */
+  const [near, setNear] = useState(true);
+  useEffect(() => startTransition(() => setNear(false)), []);
   const [bar, setBar] = useState(false);
   const [found, setFound] = useState<string | null>(null);
   const [top, setTop] = useState(0);
@@ -46,7 +49,8 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
   const y = v.y - headerHeight() + v.drift;
   // Before the first layout the place in the list decides what is drawn.
   const guess = v.placed ? y : ((place.id && layout.top(place.id)) || 0) - 200;
-  const [from, to] = layout.range(guess - OVERSCAN, guess + v.height + OVERSCAN);
+  const over = near ? 60 : OVERSCAN;
+  const [from, to] = layout.range(guess - over, guess + v.height + over);
 
   /** Remembers which row is at the top of the screen and how far it has scrolled past. */
   const mark = useCallback(() => {

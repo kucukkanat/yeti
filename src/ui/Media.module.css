@@ -30,6 +30,16 @@
 .fill {
   height: 100%;
 }
+/* Rows share the height there is. The first of five gets the most. */
+.fill.many {
+  grid-auto-rows: minmax(0, 1fr);
+}
+.fill.many .item:first-child:nth-last-child(odd) {
+  aspect-ratio: auto;
+}
+.fill.many .item:first-child:nth-last-child(5) {
+  grid-row: span 2;
+}
 .item canvas,
 .item img,
 .item video {
@@ -69,4 +79,16 @@
   border-radius: 50%;
   background: rgb(16 16 22 / 0.72);
   color: #fff;
+}
+
+/* How many are not shown here. */
+.more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(16 16 22 / 0.55);
+  color: #fff;
+  font-size: 30px;
+  font-weight: 800;
 }

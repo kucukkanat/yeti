@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { links, nav, useShortcuts } from '@/app';
 import { client, useContacts, useListsReady, useListsTrouble, useMe, useTimeline, type NostrEvent, type TimelineItem } from '@/nostr';
 import { authorColor, celebrate, EmptyState, haptic, IconButton, like, Link, move, NoteMenu, Pressable, reducedMotion, repost, Screen, setPref, shadeOf, useFeedMode, usePrefs, useScreen, useTabReselect } from '@/ui';
+import { Cheer } from './Cheer';
 import { Deck } from './Deck';
 import { Fan, type FanHandle } from './Fan';
 import css from './home.module.css';
@@ -41,9 +42,13 @@ export default function HomeScreen() {
   // Mode switch: remember what the note looked like, let the other shape render, then morph between them.
   const [shown, setShown] = useState(mode);
   const before = useRef<Snapshot>(undefined);
+  /** Taken before the change when it starts here: afterwards the old shape would have to be laid out once more in the new look. */
+  const taken = useRef<Snapshot>(undefined);
+  const { active } = useScreen();
   if (shown !== mode) {
     // Also runs when the mode is changed in settings; the feed is still in the document then.
-    before.current = root.current ? snapshot(root.current, place.id) : undefined;
+    before.current = taken.current ?? (active && root.current ? snapshot(root.current, place.id) : undefined);
+    taken.current = undefined;
     setShown(mode);
   }
   useLayoutEffect(() => {
@@ -54,8 +59,9 @@ export default function HomeScreen() {
   }, [shown]);
   const switchMode = useCallback(() => {
     haptic();
+    taken.current = root.current ? snapshot(root.current, place.id) : undefined;
     setPref('feedMode', document.documentElement.dataset['mode'] === 'deck' ? 'perched' : 'deck');
-  }, []);
+  }, [place]);
 
   const onCurrent = useCallback(
     (item: TimelineItem | undefined, index: number) => {
@@ -106,7 +112,7 @@ export default function HomeScreen() {
         like(note, !client.noteStats(note.id).liked, r && [r.left + 24, r.top + r.height / 2]);
       },
     },
-    useScreen().active,
+    active,
   );
 
   const lift = (id: string) => root.current?.querySelector<HTMLElement>(`[data-note="${id}"]`)?.closest<HTMLElement>('[data-nudge]');
@@ -200,6 +206,7 @@ export default function HomeScreen() {
         ) : (
           <Perched {...shared} layout={layout.current} tools={tools} />
         )}
+        <Cheer />
       </div>
       {fan && (
         <Fan
@@ -229,7 +236,7 @@ function NewPill({ count, onClick }: { count: number; onClick(): void }) {
     first.current = count;
   }, [count]);
   return (
-    <Pressable ref={ref} className={css['pill']} onClick={onClick} aria-live="polite">
+    <Pressable ref={ref} className={css['pill']} data-pill="" onClick={onClick} aria-live="polite">
       {count > 99 ? '99+' : count} new
     </Pressable>
   );

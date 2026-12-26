@@ -64,7 +64,9 @@ export function SearchResults({ found, input }: { found: Results; input: string 
       {waiting && (others.length || notes.length ? <Spinner label="Searching" /> : <Group><Bones rows={3} /></Group>)}
       {!waiting && nothing && (
         <div role="status">
-          <Footnote>No people or topics match. Try a shorter word.</Footnote>
+          <EmptyState pose="search" title="Nothing found">
+            No people or topics match. Try a shorter word.
+          </EmptyState>
         </div>
       )}
       {echo && !waiting && (

@@ -170,7 +170,7 @@ function Done() {
   return (
     <Screen title="Backup">
       <div ref={ref} className={`${css['stack']} ${css['center']}`}>
-        <Yeti pose="wave" size={190} />
+        <Yeti pose="happy" size={190} />
         <h2 className={css['big']}>You are backed up</h2>
         <p className={css['lead']}>To get back in you need the backup and its password. Keep them apart.</p>
         <Button wide onClick={() => nav.back()}>

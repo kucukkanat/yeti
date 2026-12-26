@@ -33,7 +33,17 @@ export interface PlanOptions {
   health?: (url: string) => number;
   /** Also read everyone from the best fallback relays. Many people list servers that are gone or refuse strangers. */
   net?: boolean;
+  /** Relays that are connected anyway, and how many more connections there may be. */
+  isOpen?: (url: string) => boolean;
+  spare?: number;
 }
+
+/** Addresses made for one reader, such as a filtered view of someone's own. They are in many lists by mistake. */
+const PERSONAL = /\/n(pub|profile)1/;
+/** Connections kept free for what someone is opening right now: a thread, a person. */
+const RESERVE = 2;
+/** From this many relays on, a further one has to be worth its socket. */
+const ENOUGH = 4;
 
 /**
  * Chooses few relays that together cover every author `perAuthor` times.
@@ -43,7 +53,7 @@ export function planReads(
   authors: string[],
   writeRelays: (pubkey: string) => string[] | null,
   fallback: string[],
-  { perAuthor = 2, maxRelays = 14, health = () => 0, net = false }: PlanOptions = {},
+  { perAuthor = 2, maxRelays = 10, health = () => 0, net = false, isOpen = () => false, spare = Infinity }: PlanOptions = {},
 ): Map<string, string[]> {
   const plan = new Map<string, Set<string>>();
   const assign = (url: string, pk: string) => {
@@ -60,7 +70,11 @@ export function planReads(
       continue;
     }
     // Oversized lists are usually junk; the first few entries are the ones that count.
-    const usable = relays.slice(0, 8);
+    const usable = relays.filter((u) => !PERSONAL.test(u)).slice(0, 8);
+    if (!usable.length) {
+      for (const f of fallback) assign(f, pk);
+      continue;
+    }
     need.set(pk, Math.min(perAuthor, usable.length));
     for (const url of usable) {
       let s = byRelay.get(url);
@@ -68,13 +82,18 @@ export function planReads(
       s.add(pk);
     }
   }
+  const reached = new Set<string>();
+  let left = spare;
   while (need.size && byRelay.size && plan.size < maxRelays) {
     let best = '';
     let bestScore = 0;
     for (const [url, pks] of byRelay) {
       let gain = 0;
-      for (const pk of pks) if (need.has(pk)) gain++;
-      if (!gain) continue;
+      // Someone nobody covers yet counts in full. A second source is a bonus.
+      for (const pk of pks) if (need.has(pk)) gain += reached.has(pk) ? 0.5 : 1;
+      if (!gain || (left <= 0 && !isOpen(url))) continue;
+      // A few people's second source is not worth a connection.
+      if (plan.size >= ENOUGH && gain < 1.5 && ![...pks].some((pk) => need.has(pk) && !reached.has(pk))) continue;
       const h = health(url);
       // A relay that keeps failing has to be the only option to win.
       const score = h < 0 ? gain / (1 - h * 2) : gain * (1 + h * 0.15) * (plan.has(url) ? 1.5 : 1);
@@ -84,10 +103,12 @@ export function planReads(
       }
     }
     if (!best) break;
+    if (!isOpen(best)) left--;
     for (const pk of byRelay.get(best)!) {
       const n = need.get(pk);
       if (!n) continue;
       assign(best, pk);
+      reached.add(pk);
       if (n === 1) need.delete(pk);
       else need.set(pk, n - 1);
     }
@@ -109,6 +130,8 @@ export interface RouterConfig {
   indexers: string[];
   normalize: (url: string) => string | null;
   health?: (url: string) => number;
+  isOpen?: (url: string) => boolean;
+  spare?: () => number;
 }
 
 export class Router {
@@ -142,6 +165,19 @@ export class Router {
     return urls.length ? urls.slice(0, 4) : null;
   };
 
+  /** Which of these optional addresses to ask: usable, not known to be closed, and within the number of connections. */
+  worthwhile(urls: string[], max = 3, reserve = 0): string[] {
+    let left = Math.max(reserve, this.cfg.spare?.() ?? Infinity);
+    const out: string[] = [];
+    for (const u of new Set(urls.flatMap((h) => this.cfg.normalize(h) ?? []))) {
+      if (PERSONAL.test(u)) continue;
+      if (out.length >= max) break;
+      if (this.cfg.isOpen?.(u)) out.push(u);
+      else if ((this.cfg.health?.(u) ?? 0) >= 0 && left-- > 0) out.push(u);
+    }
+    return out;
+  }
+
   /** Splits filters over relays: by author where authors are given, otherwise inboxes of the tagged people, otherwise defaults. */
   requests(filters: Filter[], hints: string[] = []): RelayRequest[] {
     const out = new Map<string, Filter[]>();
@@ -150,10 +186,17 @@ export class Router {
       if (l) l.push(f);
       else out.set(url, [f]);
     };
-    const extra = hints.flatMap((h) => this.cfg.normalize(h) ?? []).slice(0, 3);
+    const extra = this.worthwhile(hints, 3, RESERVE);
+    const room = this.cfg.spare?.() ?? Infinity;
     for (const f of filters) {
       if (f.authors) {
-        const plan = planReads(f.authors, this.writeRelays, this.defaults, { health: this.cfg.health, net: true });
+        const plan = planReads(f.authors, this.writeRelays, this.defaults, {
+          ...(this.cfg.health ? { health: this.cfg.health } : {}),
+          ...(this.cfg.isOpen ? { isOpen: this.cfg.isOpen } : {}),
+          // Someone opened a person: that is worth a connection. The feed leaves room for it.
+          spare: f.authors.length <= RESERVE ? Math.max(RESERVE, room) : Math.max(0, room - RESERVE),
+          net: true,
+        });
         for (const [url, authors] of plan) push(url, { ...f, authors });
         for (const url of extra) if (!plan.has(url)) push(url, f);
         continue;

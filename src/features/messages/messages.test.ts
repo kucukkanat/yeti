@@ -211,10 +211,11 @@ describe('inbox', () => {
     await until(() => texts(a.inbox, bob.pk).length === 520, 40000);
     expect(texts(a.inbox, bob.pk).at(-1)).toBe('m519');
     r.dropConnections();
-    // Written now, but the envelope says yesterday.
-    const e = dm(r, bob, ann, 'while away');
-    expect(e.created_at).toBeLessThan(now() + 1);
-    await until(() => texts(a.inbox, bob.pk).length === 521);
+    // Written now, but the envelope says two days ago: older than the 500 that fit in one answer.
+    const seal = createSeal(createRumor({ kind: 14, created_at: now(), content: 'while away', tags: [['p', ann.pk]] }, bob.sk), bob.sk, ann.pk);
+    const once = generateSecretKey();
+    r.add(finalizeEvent({ kind: 1059, created_at: now() - 2 * 86400, tags: [['p', ann.pk]], content: encrypt(JSON.stringify(seal), getConversationKey(once, ann.pk)) }, once));
+    await until(() => texts(a.inbox, bob.pk).length === 521, 20000);
   }, 60000);
 
   it('says so when a message cannot be delivered, and sends it on retry', async () => {

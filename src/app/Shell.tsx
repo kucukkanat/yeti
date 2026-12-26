@@ -1,4 +1,4 @@
-import { createElement, Suspense, useEffect, useLayoutEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { createElement, memo, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState, type ComponentType, type ReactNode } from 'react';
 import { links } from '../lib/links.ts';
 import { useStore } from '../lib/store.ts';
 import { useMe } from '../nostr/hooks.ts';
@@ -47,7 +47,7 @@ function TabPane({ id, active, visible }: { id: TabId; active: boolean; visible:
 const showKeys = () => nav.present(<ShortcutSheet />, 'Keyboard shortcuts');
 
 /** Tabs stay mounted after their first visit, which is what keeps their scroll position. */
-function Tabs({ tab, covered, wide, empty }: { tab: TabId; covered: boolean; wide: boolean; empty: boolean }) {
+const Tabs = memo(function Tabs({ tab, covered, wide, empty }: { tab: TabId; covered: boolean; wide: boolean; empty: boolean }) {
   const [visited, setVisited] = useState<TabId[]>([tab]);
   if (!visited.includes(tab)) setVisited([...visited, tab]);
   const badges = useBadges();
@@ -74,7 +74,7 @@ function Tabs({ tab, covered, wide, empty }: { tab: TabId; covered: boolean; wid
       )}
     </main>
   );
-}
+});
 
 function Pushed({ entry, active }: { entry: Entry; active: boolean }): ReactNode {
   const m = useMemo(() => (entry.local ? null : match(entry.path)), [entry]);
@@ -101,15 +101,19 @@ export function Shell() {
     if (!me) return;
     const stops: (() => void)[] = [];
     let gone = false;
-    for (const s of features.flatMap((f) => f.services ?? []))
-      void s.load().then(
-        (m) => {
-          if (!gone) stops.push(m.start({ client, pubkey: me }));
-        },
-        () => undefined,
-      );
+    // The first notes come before everything that only works in the background.
+    const wait = setTimeout(() => {
+      for (const s of features.flatMap((f) => f.services ?? []))
+        void s.load().then(
+          (m) => {
+            if (!gone) stops.push(m.start({ client, pubkey: me }));
+          },
+          () => undefined,
+        );
+    }, 500);
     return () => {
       gone = true;
+      clearTimeout(wait);
       stops.forEach((f) => f());
     };
   }, [me]);
@@ -168,12 +172,14 @@ export function Shell() {
     [stack],
   );
   const covered = wide ? entries.some((e) => e.presentation === 'sheet') : stack.length > 0;
+  // The tab underneath hears of it a moment later, so the new screen starts moving first.
+  const settled = useDeferredValue(covered);
   return (
     <NavigateContext value={nav.push}>
       <PresentContext value={nav.present}>
       <div className={css['app']} data-beside={wide ? '' : undefined} data-guest={me ? undefined : ''}>
         {/* Tabs are keyed by account: another person's app starts clean. */}
-        <Stack base={me ? <Tabs key={me} tab={tab} covered={covered} wide={wide} empty={!entries.some((e) => e.presentation === 'push')} /> : <Welcome covered={covered} />} entries={entries} onPop={nav.back} instant={nav.instant} beside={wide} onBaseClick={nav.touchedTabs} />
+        <Stack base={me ? <Tabs key={me} tab={tab} covered={settled} wide={wide} empty={wide && !entries.some((e) => e.presentation === 'push')} /> : <Welcome covered={covered} />} entries={entries} onPop={nav.back} instant={nav.instant} beside={wide} onBaseClick={nav.touchedTabs} />
         <Toaster />
       </div>
       </PresentContext>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { parseContent } from '@/nostr/content';
+import { isNoise, parseContent } from '@/nostr/content';
+import { describeEvent } from '@/nostr/kinds';
 import { nevent, npub, parseEntity } from '@/nostr/entities';
 import { parseProfile, safeUrl } from '@/nostr/profile';
 import { noteEncode, nsecEncode } from 'nostr-tools/nip19';
@@ -33,6 +34,78 @@ describe('parseContent', () => {
   });
   it('collapses walls of blank lines', () => {
     expect(parse('a\n\n\n\n\n\nb').tokens.filter((t) => t.type === 'break')).toHaveLength(2);
+  });
+});
+
+describe('what real notes contain', () => {
+  const types = (s: string, tags?: string[][]) => parse(s, tags).tokens.map((t) => t.type);
+  it('moves lists of topics out of the text, at either end', () => {
+    const p = parse('Egret at dawn #photography #bird\n#Nature #bird');
+    expect(p.tokens).toEqual([{ type: 'text', text: 'Egret at dawn ' }]);
+    expect(p.topics.map((t) => t.label)).toEqual(['#photography', '#bird', '#Nature']);
+    expect(parse('#a1 #b #c\n\nHello').tokens).toEqual([{ type: 'text', text: 'Hello' }]);
+    const wall = parse('#animal #wildlife #nostr https://x.example/a.jpg');
+    expect([wall.tokens.length, wall.topics.length, wall.media.length, wall.text]).toEqual([0, 3, 1, '#animal #wildlife #nostr']);
+    // Part of a sentence.
+    expect(types('I love #bread and #butter')).toEqual(['text', 'topic', 'text', 'topic']);
+    expect(types(`#a1 #b #c nostr:${noteEncode('a'.repeat(64))}`)).toEqual(['quote']);
+  });
+  it('shows custom emoji only when the note brings a safe picture', () => {
+    expect(parse('hey :cat: :dog: 10:30:15', [['emoji', 'cat', 'https://x.example/cat.png'], ['emoji', 'dog', 'javascript:1']]).tokens).toEqual([
+      { type: 'text', text: 'hey ' },
+      { type: 'emoji', name: ':cat:', url: 'https://x.example/cat.png' },
+      { type: 'text', text: ' :dog: 10:30:15' },
+    ]);
+  });
+  it('reads content warnings', () => {
+    expect(parse('x', [['content-warning', 'spoiler']]).warning).toBe('spoiler');
+    expect(parse('x', [['content-warning']]).warning).toBe('');
+    expect(parse('x', [['t', 'NSFW']]).warning).toBe('Adult content');
+    expect(parse('x').warning).toBeUndefined();
+  });
+  it('knows emoji, single links and direction', () => {
+    expect(parse('🔥 👩‍👧').solo).toBe('emoji');
+    expect(parse('👍 ok').solo).toBeUndefined();
+    expect(parse('123').solo).toBeUndefined();
+    expect(parse('https://github.com/a/b').solo).toBe('link');
+    expect(parse('שלום world').rtl).toBe(true);
+    expect(parse('🎉 world مرحبا').rtl).toBeUndefined();
+  });
+  it('understands Markdown links without letting them lie', () => {
+    expect(parse('see [the docs](https://x.example/d) now').tokens[1]).toEqual({ type: 'link', url: 'https://x.example/d', label: 'the docs', named: true });
+    expect(parse('[paypal.com](https://evil.example/)').tokens[0]).toMatchObject({ label: 'evil.example' });
+    expect(parse('### Results\n**Won** 2 ** 3, # of games').text).toBe('Results\nWon 2 ** 3, # of games');
+    expect(parse('![alt](https://x.example/a.png)').media).toHaveLength(1);
+  });
+  it('shortens invoices and encoded data, and tames stacked accents', () => {
+    const { text } = parse(`pay lnbc${'a1'.repeat(200)} thanks`);
+    expect(text.length).toBeLessThan(50);
+    expect(parse(`a${'\u0301'.repeat(80)}`).text.length).toBe(5);
+    expect(parse('長い文章'.repeat(60)).text).toHaveLength(240);
+  });
+  it('resolves mentions written by position', () => {
+    const { pk } = someone();
+    expect(types('hi #[0] and #[5]', [['p', pk]])).toEqual(['text', 'mention', 'text']);
+  });
+  it('takes files without an ending for pictures when the note says so', () => {
+    expect(parse('https://x.example/abc', [['imeta', 'url https://x.example/abc', 'dim 10x20']]).media[0]).toMatchObject({ kind: 'image', height: 20 });
+  });
+  it('tells notes from data', () => {
+    const noise = (content: string, tags: string[][] = []) => isNoise({ kind: 1, content, tags });
+    expect(noise('{"temp":21}')).toBe(true);
+    expect(noise('  ')).toBe(true);
+    expect(noise('[not json]')).toBe(false);
+    expect(noise('{shrug}')).toBe(false);
+  });
+});
+
+describe('quoting something that is not a note', () => {
+  const a = someone();
+  it('says what it is and never shows raw data', () => {
+    expect(describeEvent(a.sign(30023, '# Long **text**', [['title', 'On bread'], ['summary', 'Flour'], ['image', 'https://x.example/b.jpg']]))).toEqual({ what: 'Article', title: 'On bread', text: 'Flour', image: 'https://x.example/b.jpg' });
+    expect(describeEvent(a.sign(30078, '{"a":1}')).text).toBe('');
+    expect(describeEvent(a.sign(9735, '', [['description', JSON.stringify({ content: 'Great post' })]]))).toMatchObject({ what: 'Payment', text: 'Great post' });
+    expect(describeEvent(a.sign(12345, '', [['alt', 'A chess move']]))).toMatchObject({ what: 'Something from another app', text: 'A chess move' });
   });
 });
 

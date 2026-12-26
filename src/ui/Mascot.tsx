@@ -1,6 +1,8 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { CLIPS, FRAME, type Clip } from './mascot-clips.ts';
 import css from './Mascot.module.css';
+import { haptic } from './motion/haptic.ts';
+import { calm } from './motion/spring.ts';
 
 export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled';
 
@@ -9,22 +11,33 @@ const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search:
 /** The frame that tells the story by itself, shown when motion is calm. */
 const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0 };
 
-const sheets = new Map<Clip, Promise<HTMLImageElement>>();
-function sheet(clip: Clip): Promise<HTMLImageElement> {
-  let s = sheets.get(clip);
-  if (!s) {
-    const img = new Image();
-    img.src = `${import.meta.env.BASE_URL}mascot/${clip}.webp`;
-    s = img.decode().then(() => img);
-    s.catch(() => sheets.delete(clip));
-    sheets.set(clip, s);
-  }
+const sheets = new Map<Clip, Promise<ImageBitmap>>();
+/** A decoded clip takes about 30 MB, so only the current one and the one it flows into stay. */
+const KEEP = 2;
+async function load(clip: Clip): Promise<ImageBitmap> {
+  const r = await fetch(`${import.meta.env.BASE_URL}mascot/${clip}.webp`);
+  if (!r.ok) throw new Error(String(r.status));
+  // Decoded off the main thread, once. Drawing from an <img> this large decodes it again in the middle of a frame,
+  // and asking for a smaller bitmap does the shrinking on the main thread.
+  return createImageBitmap(await r.blob());
+}
+function sheet(clip: Clip): Promise<ImageBitmap> {
+  const s = sheets.get(clip) ?? load(clip);
+  // Last used goes to the end of the line.
+  sheets.delete(clip);
+  sheets.set(clip, s);
+  s.catch(() => sheets.delete(clip));
+  for (const old of sheets.keys()) if (sheets.size > KEEP) sheets.delete(old);
   return s;
 }
 /** The clip itself when it has been drawn, otherwise idle. */
 const has = (c: Clip): Clip => (CLIPS[c] ? c : 'idle');
 const info = (c: Clip) => CLIPS[c] ?? CLIPS.idle;
-const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset['motion'] === 'calm';
+/** He stands about for a while, then keeps still: nothing should wave at someone who is reading. */
+const FIDGET = 3;
+const STAND = 7 * FRAME.fps;
+/** After being woken he nods off again. */
+const NOD = 2600;
 
 interface Props {
   pose?: MascotPose;
@@ -33,28 +46,35 @@ interface Props {
   pull?: RefObject<number | undefined>;
   /** Let people poke him. */
   pokeable?: boolean;
+  /** Something nice happened: a new `n` plays this once, from whatever he is doing. */
+  react?: { pose: MascotPose; n: number };
 }
 
 /** The yeti. He never speaks: put words next to him, not in his mouth. Decorative, so hidden from screen readers. */
-export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Props) {
+export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<(clip: Clip) => void>(() => {});
   const pokes = useRef<number[]>([]);
   const h = Math.round((size * FRAME.h) / FRAME.w);
+  const w = Math.min(FRAME.w, Math.round(size * Math.min(3, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2)));
 
   useEffect(() => {
     const el = canvas.current!;
     const g = el.getContext('2d')!;
     let clip: Clip = has(DOES[pose]);
-    let img: HTMLImageElement | undefined;
-    let before: { img: HTMLImageElement; clip: Clip; frame: number; at: number } | undefined;
+    let img: ImageBitmap | undefined;
+    let before: { img: ImageBitmap; clip: Clip; frame: number; at: number } | undefined;
     let began = 0;
     let shown = -1;
     let raf = 0;
+    let asked = 0;
+    let rest = 0;
+    let nod = 0;
+    const own = clip;
     let seen = false;
     let gone = false;
 
-    const cell = (i: HTMLImageElement, c: Clip, f: number) => {
+    const cell = (i: ImageBitmap, c: Clip, f: number) => {
       const { cols } = info(c);
       g.drawImage(i, (f % cols) * FRAME.w, Math.floor(f / cols) * FRAME.h, FRAME.w, FRAME.h, 0, 0, el.width, el.height);
     };
@@ -64,7 +84,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
       if (f === shown && mix === 1 && !before) return;
       shown = f;
       g.clearRect(0, 0, el.width, el.height);
-      el.dataset['on'] = '';
+      el.dataset['on'] = clip;
       if (before && mix < 1) cell(before.img, before.clip, before.frame);
       g.globalAlpha = mix;
       cell(img, clip, f);
@@ -73,9 +93,10 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     };
     const start = (wanted: Clip) => {
       const next = has(wanted);
+      const mine = ++asked;
       void sheet(next).then(
         (i) => {
-          if (gone) return;
+          if (gone || mine !== asked) return;
           if (img && shown >= 0) before = { img, clip, frame: shown, at: performance.now() };
           img = i;
           clip = next;
@@ -88,32 +109,47 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     };
     const tick = (now: number) => {
       raf = 0;
+      // The first clip is still on its way; it wakes him when it is here.
+      if (!img) return;
       const p = pull?.current;
       if (p !== undefined && CLIPS.pull) {
         if (clip !== 'pull') { if (!waiting) { waiting = true; start('pull'); } }
         else { waiting = false; draw(Math.round(Math.min(1, Math.max(0, p)) * (info('pull').frames - 1)), now); }
-      } else if (clip === 'pull') start('idle');
+      } else if (clip === 'pull') { if (!waiting) { waiting = true; start('idle'); } }
       else {
         const { frames, loop } = info(clip);
         const f = Math.floor(((now - began) / 1000) * FRAME.fps);
         if (calm()) { draw(STILL[clip] ?? 0, now); if (!before) return; }
-        else if (loop) draw(f % frames, now);
+        else if (clip === 'idle') {
+          const at = f % (frames * FIDGET + STAND);
+          if (at < frames * FIDGET || pull) draw(at % frames, now);
+          else {
+            draw(0, now);
+            clearTimeout(rest);
+            if (!before) return void (rest = window.setTimeout(wake, ((frames * FIDGET + STAND - at) / FRAME.fps) * 1000));
+          }
+        } else if (loop) draw(f % frames, now);
         else if (f < frames) draw(f, now);
-        else if (!waiting) { waiting = true; start('idle'); }
+        else if (!waiting) {
+          waiting = true;
+          start('idle');
+          clearTimeout(nod);
+          if (info(own).loop && own !== 'idle') nod = window.setTimeout(() => start(own), NOD);
+        }
       }
       if (clip === 'idle' || clip === 'sleep') waiting = false;
       wake();
     };
     let waiting = false;
     const wake = () => { if (!raf && seen && !gone && !document.hidden) raf = requestAnimationFrame(tick); };
-    play.current = (c) => { waiting = false; start(c); };
+    play.current = (c) => { waiting = false; clearTimeout(nod); start(c); };
     // The sheets are large, so nothing is fetched before he comes into view. In the feed he waits above the first note.
     let idle = 0;
     const io = new IntersectionObserver(([e]) => {
       // Touching the edge from outside counts as intersecting, hence the ratio.
       seen = (e?.intersectionRatio ?? 0) > 0;
       if (seen && !idle) {
-        if (!img) start(clip);
+        if (!img) start(pull?.current !== undefined ? has('pull') : clip);
         // Ready for the next moment, once the current one is on screen.
         idle = window.setTimeout(() => { void sheet('idle').catch(() => {}); }, 400);
       }
@@ -121,18 +157,23 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     }, { threshold: [0, 0.02] });
     io.observe(el);
     document.addEventListener('visibilitychange', wake);
-    return () => { gone = true; cancelAnimationFrame(raf); clearTimeout(idle); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
+    return () => { gone = true; cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
   }, [pose, pull]);
 
+  const last = useRef(react?.n);
+  useEffect(() => {
+    if (react && last.current !== react.n && !calm()) play.current(DOES[react.pose]);
+    last.current = react?.n;
+  }, [react]);
+
   const poke = () => {
+    haptic();
     if (calm()) return;
     const now = Date.now();
     pokes.current = [...pokes.current.filter((t) => now - t < 2500), now];
     if (pokes.current.length >= 3) { pokes.current = []; play.current('celebrate'); }
     else play.current('startled');
   };
-  const dpr = Math.min(3, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2);
-  const w = Math.min(FRAME.w, Math.round(size * dpr));
   return (
     <span className={css['yeti']} data-pose={pose} aria-hidden="true" style={{ width: size, height: h, backgroundImage: `url(${import.meta.env.BASE_URL}mascot/still.webp)` }} onPointerDown={pokeable ? poke : undefined}>
       <canvas ref={canvas} width={w} height={Math.round((w * FRAME.h) / FRAME.w)} />

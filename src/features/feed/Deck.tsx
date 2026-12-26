@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { startTransition, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import type { TimelineItem, TimelineState } from '@/nostr';
 import { calm, EmptyState, hop, Mascot, move, Spinner } from '@/ui';
 import { DeckCard } from './DeckCard';
@@ -33,6 +33,9 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
   const [height, setHeight] = useState(0);
   const [current, setCurrent] = useState(() => Math.max(0, items.findIndex((i) => i.id === place.id)));
   const [found, setFound] = useState<string | null>(null);
+  /** The first picture needs only what can be seen; the cards around it follow. */
+  const [near, setNear] = useState(true);
+  useEffect(() => startTransition(() => setNear(false)), []);
   const ids = useRef<string[]>([]);
   const shown = useRef(current);
   const placed = useRef(false);
@@ -248,7 +251,8 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
     },
   });
 
-  const from = Math.max(0, current - BEFORE);
+  const from = Math.max(0, current - (near ? 0 : BEFORE));
+  const to = current + (near ? 1 : AFTER);
   const end = items.length;
   return (
     <div ref={scroller} className={css['deck']} data-scroller="">
@@ -261,7 +265,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
             <Mascot pose={found ? (found.endsWith('new') ? 'happy' : 'shrug') : 'idle'} size={92} pull={pulled} pokeable={false} />
           </div>
         </div>
-        {height > 0 && items.slice(from, current + AFTER + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} shaded={isShaded(items, from + n)} />)}
+        {height > 0 && items.slice(from, to + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} shaded={isShaded(items, from + n)} />)}
         {height > 0 && current + AFTER >= end && (
           <div className={css['slot']} data-slot={end} data-id="" style={{ height: '100%', maxHeight: height + 150, top: end * height }}>
             <div className={css['end']}>

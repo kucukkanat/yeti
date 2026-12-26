@@ -37,6 +37,10 @@ interface Address {
 /** Envelope times are blurred by up to two days, and an envelope may have waited on the sender's phone for days before it left. */
 const BLUR = 14 * 86400;
 const PAGE = 500;
+/** No relay in use answers with fewer when it has more. */
+const FEWEST_PER_ANSWER = 100;
+/** Senders move the time on an envelope back by up to two days. */
+const SCRAMBLE = 3 * 86400;
 /** An envelope that waited longer than this is replaced by one with a new date. */
 const STALE = 3 * 3600;
 /** Small, so checking the feed's signatures gets its turn in the same worker. */
@@ -207,15 +211,32 @@ export class Inbox {
     this.closeLive?.();
     const pages = new Map<string, { count: number; oldest: number }>();
     const startedAt = nowSeconds();
+    /** When each relay last finished answering, and what it sent since. */
+    const heard = new Map<string, number>();
+    const again = new Map<string, { count: number; oldest: number }>();
     const requests = relays.map((url) => ({ url, filters: [this.filter(url)] }));
     const sub = this.client.pool.subscribe(requests, {
       onevent: (e, url) => {
         const p = pages.get(url) ?? { count: 0, oldest: Infinity };
         pages.set(url, { count: p.count + 1, oldest: Math.min(p.oldest, e.created_at) });
+        const q = again.get(url) ?? { count: 0, oldest: Infinity };
+        again.set(url, { count: q.count + 1, oldest: Math.min(q.oldest, e.created_at) });
         this.receive(e);
       },
       oneose: (url, answered) => {
-        if (answered) void this.collectOlder(url, pages.get(url), startedAt);
+        if (!answered) return;
+        heard.set(url, nowSeconds());
+        again.delete(url);
+        void this.collectOlder(url, pages.get(url), startedAt);
+      },
+      onagain: (url) => {
+        const last = heard.get(url);
+        const replay = again.get(url);
+        heard.set(url, nowSeconds());
+        again.delete(url);
+        if (last === undefined) void this.collectOlder(url, pages.get(url), startedAt);
+        // Relays cap one answer, and envelopes carry a scrambled time: what is new can lie below the cut.
+        else if (replay && replay.count >= FEWEST_PER_ANSWER) void this.catchUp(url, last - SCRAMBLE, replay.oldest);
       },
       ondone: () => void Promise.resolve(this.opening).then(() => this.state.set((s) => ({ ...s, synced: true }))),
     });
@@ -225,6 +246,14 @@ export class Inbox {
     // While history is unfinished, what came after its start is covered from there.
     const cursor = this.saved.open?.[url]?.from ?? this.saved.cursors[url];
     return { kinds: [Kind.GiftWrap], '#p': [this.me], limit: PAGE, ...(cursor ? { since: cursor - BLUR } : {}) };
+  }
+
+  private async catchUp(url: string, since: number, until: number) {
+    while (!this.stopped && until >= since) {
+      const p = await this.page(url, { kinds: [Kind.GiftWrap], '#p': [this.me], limit: PAGE, since, until });
+      if (!p?.count) return;
+      until = p.oldest < until ? p.oldest : until - 1;
+    }
   }
 
   /** One page of envelopes up to a moment. Null when the relay did not answer. */

@@ -3,6 +3,8 @@
   height: 100%;
   overflow: clip;
   background: var(--page);
+  /* Sideways belongs to going back, also next to a screen that is still moving. */
+  touch-action: pan-y pinch-zoom;
 }
 .base,
 .push,
@@ -18,6 +20,8 @@
   background: var(--bg-push);
   touch-action: pan-y;
   contain: layout paint style;
+  /* An edge to see while it slides over a screen of the same colour. */
+  box-shadow: 0 0 28px rgb(0 0 0 / 0.16);
 }
 .scrim {
   position: absolute;
@@ -47,6 +51,7 @@
 
 /* Three columns on wide screens. The base brings the first two, pushed screens fill the third. */
 :global([data-beside]) .push {
+  box-shadow: none;
   inset: var(--desk-gap) var(--desk-gap) var(--desk-gap) auto;
   width: calc(var(--side) - var(--desk-gap));
   border-radius: var(--desk-radius);

@@ -11,6 +11,12 @@
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--fg) 10%, transparent);
   }
 }
+/* Between a phone and three columns, such as a tablet held upright. */
+@media (min-width: 700px) and (max-width: 999px) {
+  .app:not([data-guest]) {
+    --column: 640px;
+  }
+}
 /* Before there is an account, a big screen shows the welcome as a card on open sky. */
 @media (min-width: 700px) {
   .app[data-guest] {
@@ -29,8 +35,10 @@
   inset: 0;
   contain: layout paint style;
 }
+/* Kept with its scroll position, but no longer styled, laid out or painted along with the rest. */
 .pane[data-hidden] {
   visibility: hidden;
+  content-visibility: hidden;
 }
 .blank {
   position: absolute;

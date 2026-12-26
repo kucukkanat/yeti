@@ -47,6 +47,41 @@ describe('Pool', () => {
     expect(answered.map((x) => x[1])).toEqual([false, false]);
   });
 
+  it('remembers relays that are closed to us or cannot be reached', async () => {
+    const locked = await aRelay({ requireAuth: true });
+    const pool = track(new Pool({ allowLocal: true, eoseMs: 300, baseDelay: 10, maxDelay: 20 }), (p) => p.destroy());
+    const dead = 'ws://localhost:1';
+    pool.subscribe([{ url: locked.url, filters: [{}] }, { url: dead, filters: [{}] }], { onevent: () => undefined });
+    await until(() => pool.bad.has(locked.url) && pool.bad.has(dead));
+    expect(pool.health(locked.url)).toBeLessThan(0);
+    // Known from an earlier visit, before anything was tried.
+    const next = track(new Pool({ allowLocal: true }), (p) => p.destroy());
+    next.bad.set(dead, Date.now() - 3600_000);
+    expect(next.health(dead)).toBeLessThan(0);
+    next.bad.set(dead, Date.now() - 48 * 3600_000);
+    expect(next.health(dead)).toBe(0);
+  });
+
+  it('does not blame relays when nothing can be reached', async () => {
+    const pool = track(new Pool({ allowLocal: true, baseDelay: 5, maxDelay: 5 }), (p) => p.destroy());
+    pool.subscribe([{ url: 'ws://localhost:1', filters: [{}] }], { onevent: () => undefined });
+    await until(() => pool.health('ws://localhost:1') < -3);
+    expect(pool.bad.size).toBe(0);
+  });
+
+  it('gives up unused connections when there are too many', async () => {
+    const relays = await Promise.all([aRelay(), aRelay(), aRelay()]);
+    const pool = track(new Pool({ allowLocal: true, cap: 2 }), (p) => p.destroy());
+    const ask = (r: MockRelay) => new Promise<() => void>((done) => { const s = pool.subscribe([{ url: r.url, filters: [{}] }], { onevent: () => undefined, ondone: () => done(() => s.close()) }); });
+    (await ask(relays[0]!))();
+    await ask(relays[1]!);
+    expect(pool.spare()).toBe(1);
+    await ask(relays[2]!);
+    await until(() => relays[0]!.connections === 0);
+    expect(relays[1]!.connections).toBe(1);
+    expect(pool.spare()).toBe(0);
+  });
+
   it('signs in only when a relay insists', async () => {
     const locked = await aRelay({ requireAuth: true });
     const c = aClient([locked.url]);

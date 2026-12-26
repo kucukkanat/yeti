@@ -16,7 +16,7 @@ function Blur({ hash }: { hash: string }) {
   return <canvas ref={ref} width={32} height={32} aria-hidden="true" />;
 }
 
-function Item({ item, onOpen, single }: { item: MediaItem; onOpen: (from: HTMLElement) => void; single: boolean }) {
+function Item({ item, onOpen, single, more = 0 }: { item: MediaItem; onOpen: (from: HTMLElement) => void; single: boolean; more?: number }) {
   const [state, setState] = useState<'loading' | 'loaded' | 'failed'>('loading');
   // Space is taken before anything loads. Extreme shapes are cropped in the feed and whole when opened.
   const ratio = item.width && item.height ? Math.min(2.4, Math.max(0.7, item.width / item.height)) : 4 / 3;
@@ -51,13 +51,14 @@ function Item({ item, onOpen, single }: { item: MediaItem; onOpen: (from: HTMLEl
     <Pressable
       className={css['item']}
       style={style}
-      aria-label={item.alt ? `Open picture: ${item.alt}` : 'Open picture'}
+      aria-label={more ? `Open picture, ${more} more` : item.alt ? `Open picture: ${item.alt}` : 'Open picture'}
       onClick={(e) => {
         e.stopPropagation();
         onOpen(e.currentTarget);
       }}
     >
       {body}
+      {more > 0 && <span className={css['more']}>+{more}</span>}
     </Pressable>
   );
 }
@@ -69,7 +70,7 @@ export function MediaGrid({ media, onOpen, fill = false }: { media: MediaItem[];
   return (
     <div className={[css['grid'], !single && css['many'], fill && css['fill']].filter(Boolean).join(' ')}>
       {media.slice(0, 5).map((m, i) => (
-        <Item key={m.url} item={m} single={single && !fill} onOpen={(from) => (onOpen ? onOpen(i) : openMedia(media, i, from))} />
+        <Item key={m.url} item={m} single={single && !fill} more={i === 4 ? media.length - 5 : 0} onOpen={(from) => (onOpen ? onOpen(i) : openMedia(media, i, from))} />
       ))}
     </div>
   );
