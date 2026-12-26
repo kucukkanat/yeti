@@ -238,11 +238,20 @@ test('motion: a touch in the last moment of a slide does not keep it from finish
       setTimeout(() => layer.dispatchEvent(new PointerEvent('pointerup', at)), 60);
     }, true);
   });
-  await page.locator(LINK).first().evaluate((e: HTMLElement) => e.click());
-  await until(() => page.evaluate(() => (window as any).touches > 0), 'touched');
-  check((await page.evaluate(() => (window as any).air)) === 1, 'before it had landed');
-  await page.waitForTimeout(600);
-  check((await flying(page)) === 0 && (await whole(page)), 'landed all the same');
+  // The moment lasts about one frame, so it can take a few tries to hit it.
+  let hit = false;
+  for (let i = 0; i < 8 && !hit; i++) {
+    await page.evaluate(() => ((window as any).touches = 0));
+    await page.locator(LINK).first().evaluate((e: HTMLElement) => e.click());
+    await until(() => page.evaluate(() => (window as any).touches > 0), 'touched');
+    hit = (await page.evaluate(() => (window as any).air)) === 1;
+    await page.waitForTimeout(600);
+    check((await flying(page)) === 0 && (await whole(page)), 'landed all the same');
+    await page.goBack();
+    await page.waitForTimeout(700);
+    check((await flying(page)) === 0 && (await whole(page)), 'whole again after going back');
+  }
+  check(hit, 'touched before it had landed at least once');
 });
 
 test('motion: a clip that cannot be had stops him, and he tries again when connected', async ({ open }) => {
