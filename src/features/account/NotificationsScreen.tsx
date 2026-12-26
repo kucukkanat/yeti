@@ -3,12 +3,13 @@ import { APP_NAME } from '@/config';
 import { client, useMe } from '@/nostr';
 import { Footnote, Group, Icon, Row, Screen, Switch, toastError } from '@/ui';
 import { paths } from './paths.ts';
-import { endPush, PUSH_DEFAULTS, pushSupport, readPush, setPush, type PushPrefs } from './push.ts';
+import { endPush, messagesHeard, PUSH_DEFAULTS, pushSupport, readPush, setPush, type PushPrefs } from './push.ts';
 
 const KINDS: { key: keyof PushPrefs; title: string; sub: string }[] = [
   { key: 'replies', title: 'Replies', sub: 'Someone answers your note' },
   { key: 'mentions', title: 'Mentions', sub: 'Someone names or quotes you' },
   { key: 'likes', title: 'Likes and reposts', sub: 'Someone enjoys your note' },
+  { key: 'messages', title: 'Private messages', sub: 'Says that one came, not from whom' },
 ];
 
 export default function NotificationsScreen() {
@@ -20,6 +21,19 @@ export default function NotificationsScreen() {
   useEffect(() => {
     if (me && support === 'yes') readPush(client, me).then(setPrefs, () => setPrefs(null));
   }, [me, support]);
+
+  const listening = !!prefs?.messages && !busy;
+  const [heard, setHeard] = useState(true);
+  useEffect(() => {
+    if (!me || !listening) return;
+    let stop = false;
+    // The server needs a moment to ask the relays.
+    const t = setTimeout(() => messagesHeard(client, me).then((ok) => !stop && setHeard(ok), () => undefined), 5000);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+  }, [me, listening]);
 
   const change = (next: PushPrefs | null) => {
     if (busy || !me) return;
@@ -57,12 +71,16 @@ export default function NotificationsScreen() {
               <div style={{ height: 14 }} />
               <Group>
                 {KINDS.map(({ key, title, sub }) => (
-                  <Row key={key} title={title} sub={sub} end={<Switch label={title} checked={prefs[key]} onChange={(on) => change({ ...prefs, [key]: on })} />} />
+                  <Row key={key} title={title} sub={sub} end={<Switch label={title} checked={!!prefs[key]} onChange={(on) => change({ ...prefs, [key]: on })} />} />
                 ))}
               </Group>
             </>
           )}
-          <Footnote>A server of {APP_NAME} watches for notes that name you, and learns your public address and your choices here. Private messages are not included.</Footnote>
+          {listening && !heard && <Footnote>None of your message relays lets the server listen, so these alerts will not come. You can change them under Advanced.</Footnote>}
+          <Footnote>
+            A server of {APP_NAME} watches for notes that name you, and learns your public address and your choices here.
+            {prefs?.messages && ' It sees when private messages arrive for you, but never who wrote them or what they say. That is why strangers and muted people can cause an alert too, and so can messages you send from other apps.'}
+          </Footnote>
         </>
       )}
     </Screen>

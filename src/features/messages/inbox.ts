@@ -3,6 +3,7 @@ import { nowSeconds } from '@/lib/time';
 import type { NostrClient } from '@/nostr/client';
 import { crypt } from '@/nostr/crypto';
 import { unwrapMessages, wrapMessage } from '@/nostr/giftwrap';
+import { quietOwnCopy } from '@/nostr/push';
 import { sealedStorage } from '@/nostr/sealed-storage';
 import { Kind, sameEvent, tagValue, type Filter, type NostrEvent, type Rumor } from '@/nostr/types';
 import { conversationKey, FILE, mergeMessages, rumorId, TEXT, tooLong, type Conversation, type Marks, type Message, type Sent } from './model';
@@ -488,6 +489,7 @@ export class Inbox {
         const follow = reachable.length ? wraps.filter((w) => w.recipient !== this.me) : [{ recipient: this.me, event: toSelf }];
         for (const w of follow) this.tracked.set(w.event.id, { key, id, person: w.recipient });
         this.known.add(toSelf.id);
+        void quietOwnCopy(this.client, this.me, toSelf.id).catch(() => undefined);
         this.update(key, id, { wrap: toSelf.id, packed: nowSeconds() });
         this.updateTo(key, id, { ...closed, ...Object.fromEntries(follow.map((w): [string, Sent] => [w.recipient, { state: 'sending', wrap: w.event.id }])) });
         const mine = this.liveKey.split(',');

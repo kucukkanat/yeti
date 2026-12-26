@@ -49,7 +49,7 @@ Every push to `main` runs the unit tests, builds, and publishes `dist/` to GitHu
 
 ## Not here yet
 
-- Notifications for private messages, and for new followers.
+- Notifications for new followers.
 - Zaps.
 - Comments on articles. They can be read, liked, reposted, saved and shared.
 - Private entries in the saved list. Those written by other apps are kept but not shown.

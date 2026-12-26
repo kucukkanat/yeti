@@ -28,7 +28,7 @@ beforeEach(async () => {
   r = await relay();
   store = new Store(':memory:');
   store.settings = { ...store.settings, relays: [r.url] };
-  notifier = new Notifier(store, async (d, payload) => (sent.push({ endpoint: d.endpoint, m: JSON.parse(payload) as Message }), answer), true);
+  notifier = new Notifier(store, async (d, payload) => (sent.push({ endpoint: d.endpoint, m: JSON.parse(payload) as Message }), answer), true, 150);
   server = serve({ store, notifier, publicKey: 'key', adminPassword: PASSWORD, allowLocal: true });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -42,8 +42,8 @@ afterEach(async () => {
 });
 
 const keys = { p256dh: Buffer.alloc(65, 4).toString('base64url'), auth: Buffer.alloc(16, 1).toString('base64url') };
-async function subscribe(p: Person, o: { endpoint?: string; prefs?: object; signer?: Person; signedBody?: string } = {}) {
-  const body = JSON.stringify({ endpoint: o.endpoint ?? `https://push.example/${p.pk}`, keys, prefs: o.prefs ?? {}, relays: [] });
+async function subscribe(p: Person, o: { endpoint?: string; dmRelays?: string[]; prefs?: object; signer?: Person; signedBody?: string } = {}) {
+  const body = JSON.stringify({ endpoint: o.endpoint ?? `https://push.example/${p.pk}`, keys, prefs: o.prefs ?? {}, relays: [], dmRelays: o.dmRelays ?? [] });
   const payload = createHash('sha256').update(o.signedBody ?? body).digest('hex');
   const e = (o.signer ?? p).sign(27235, '', [['u', `${url}/api/subscribe`], ['method', 'POST'], ['payload', payload]]);
   return fetch(`${url}/api/subscribe`, { method: 'POST', body, headers: { authorization: `Nostr ${btoa(JSON.stringify(e))}` } });
@@ -103,6 +103,59 @@ test('stays quiet about own notes, other conversations, muted people, forgeries 
   r.add(real);
   await until(() => sent.length === 1);
   expect(sent[0]!.m.body).toBe('Real');
+});
+
+test('private messages: says that one came, but not for old ones or own copies', async () => {
+  const [me, other] = [someone(), someone()];
+  // Envelopes are signed by throwaway keys and carry an earlier date.
+  const envelope = (to = me) => someone().sign(1059, 'secret', [['p', to.pk]], Math.floor(Date.now() / 1000) - 86400);
+  r.add(envelope());
+  await joined(me, { prefs: { messages: true }, dmRelays: [r.url] });
+  await until(() => store.isPrimed(r.url, me.pk));
+  await sleep(250);
+  expect(sent).toHaveLength(0);
+  const copy = envelope();
+  const endpoint = `https://push.example/${me.pk}`;
+  r.add(copy);
+  // Only someone's own device can say so, and only for themselves.
+  expect((await post('/api/quiet', { endpoint: 'https://push.example/guess', pubkey: me.pk, ids: [copy.id] })).status).toBe(404);
+  expect((await post('/api/quiet', { endpoint, pubkey: me.pk, ids: [copy.id] })).status).toBe(200);
+  r.add(envelope(other));
+  await sleep(300);
+  expect(sent).toHaveLength(0);
+  r.add(envelope());
+  r.add(envelope());
+  await until(() => sent.length);
+  await sleep(250);
+  expect(sent.map((s) => s.m)).toEqual([{ title: 'New private message', body: '', path: '/messages', tag: 'messages' }]);
+  expect(await (await post('/api/check', { endpoint, pubkey: me.pk })).json()).toEqual({ known: true, messages: true });
+});
+
+test('private messages: news from while the connection was gone', async () => {
+  const me = someone();
+  await joined(me, { prefs: { messages: true }, dmRelays: [r.url] });
+  await until(() => store.isPrimed(r.url, me.pk));
+  const { url: at } = r;
+  await r.stop();
+  r.add(someone().sign(1059, 'secret', [['p', me.pk]]));
+  await r.start();
+  expect(r.url).toBe(at);
+  await until(() => sent.length, 9000);
+  expect(sent[0]!.m.title).toBe('New private message');
+});
+
+test('private messages: off unless asked for, and honest when no inbox lets the server listen', async () => {
+  const closed = await relay({ requireAuth: true });
+  const me = someone();
+  await joined(me);
+  r.add(someone().sign(1059, 'secret', [['p', me.pk]]));
+  await sleep(300);
+  expect(sent).toHaveLength(0);
+  await subscribe(me, { prefs: { messages: true }, dmRelays: [closed.url] });
+  const heard = async () => ((await (await post('/api/check', { endpoint: `https://push.example/${me.pk}`, pubkey: me.pk })).json()) as { messages: boolean }).messages;
+  await until(() => notifier.relays.status().some((x) => x.dmError.startsWith('auth-required')));
+  expect(await heard()).toBe(false);
+  await closed.stop();
 });
 
 test('only the account itself can register, for exactly what it signed', async () => {

@@ -80,7 +80,8 @@ function render() {
     td(r.url),
     el('td', { className: r.state === 'open' ? 'good' : 'bad' }, { open: 'Connected', connecting: 'Connecting', waiting: 'Not reachable' }[r.state], ...(r.error ? [el('small', {}, r.error)] : [])),
     td(String(r.people)),
-  )), 'None.', 3);
+    r.messages && r.dmError ? el('td', { className: 'bad' }, 'Refused', el('small', {}, r.dmError)) : td(String(r.messages)),
+  )), 'None.', 4);
   fill('log', s.log.map((l) => {
     const ok = l.status >= 200 && l.status < 300;
     return el('tr', {}, td(ago(l.at)), person(l), td(l.what), el('td', { className: ok ? 'good' : 'bad' }, ok ? 'Accepted' : l.status ? `Failed (${l.status})` : 'No answer'));

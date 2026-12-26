@@ -31,7 +31,8 @@ ADMIN_PASSWORD=at-least-12-characters npm start     # http://localhost:8080
 
 ## What it does and does not do
 
-- Replies, mentions, quotes, likes and reposts. Not private messages: relays hand those only to their owner, and the server could not tell your own copies from new ones.
+- Replies, mentions, quotes, likes and reposts.
+- Private messages, if someone turns that on: only that one came. Who wrote and what is encrypted, so strangers and muted people cause alerts too. The app tells the server which envelopes are the person's own copies of what they sent; copies from other apps, or from a device without this switch, still alert. Relays that show private messages only to their owner cannot be used; the admin page and the app say so.
 - Registering is signed by the account (NIP-98).
 - The public part of a mute list is respected. The private part cannot be read by a server.
 - It stores public keys, push addresses, choices, relays, and a log of the last seven days without any text.

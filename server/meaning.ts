@@ -99,3 +99,5 @@ export function message(e: NostrEvent, what: Happening, me: string, name: string
     tag: mine ? `${what}:${id}` : id,
   };
 }
+/** All that can be said: who wrote and what is encrypted, as it should be. */
+export const NEW_MESSAGE: Message = { title: 'New private message', body: '', path: '/messages', tag: 'messages' };

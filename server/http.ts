@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { decode, npubEncode } from 'nostr-tools/nip19';
 import type { NostrEvent } from 'nostr-tools/pure';
-import { nameOf, tagged } from './meaning.ts';
+import { isHex64, nameOf, tagged } from './meaning.ts';
 import type { Notifier } from './notifier.ts';
 import { Password, SHORTEST } from './password.ts';
 import { relayUrl, valid } from './relays.ts';
@@ -157,6 +157,8 @@ export function serve(o: Options): Server {
   const sign = (until: string) => createHmac('sha256', sha256(`${secret} ${password.version}`)).update(until).digest('hex');
   const logins = new Limit(8, 900);
   const calls = new Limit(60, 600);
+  /** One for every private message someone sends. */
+  const quiets = new Limit(600, 600);
   const caller = (req: IncomingMessage) => (o.proxied && String(req.headers['fly-client-ip'] ?? '')) || (req.socket.remoteAddress ?? '');
 
   const isAdmin = (req: IncomingMessage) => {
@@ -185,8 +187,9 @@ export function serve(o: Options): Server {
     if (path === '/api/config' && req.method === 'GET') return { publicKey: o.publicKey };
     if (req.method !== 'POST') throw new Refusal(404, 'Not found.');
     const who = caller(req);
-    if (calls.full(who)) throw new Refusal(429, 'Too many requests. Try again in a few minutes.');
-    calls.hit(who);
+    const limit = path === '/api/quiet' ? quiets : calls;
+    if (limit.full(who)) throw new Refusal(429, 'Too many requests. Try again in a few minutes.');
+    limit.hit(who);
     const raw = await readBody(req);
     const body = parse(raw);
     const endpoint = text(body['endpoint'], 1000);
@@ -200,9 +203,11 @@ export function serve(o: Options): Server {
       const auth = text(keys['auth'], 100);
       if (!(o.allowLocal || isPushService(endpoint)) || Buffer.from(p256dh, 'base64url').length !== 65 || Buffer.from(auth, 'base64url').length !== 16) throw new Refusal(400, 'This browser’s push service is not supported.');
       const p = (body['prefs'] ?? {}) as Record<string, unknown>;
-      const prefs: Prefs = { replies: p['replies'] !== false, mentions: p['mentions'] !== false, likes: p['likes'] !== false };
-      const relays = (Array.isArray(body['relays']) ? body['relays'] : []).slice(0, 8).flatMap((u) => relayUrl(u, o.allowLocal) ?? []).slice(0, 4);
-      const fresh = store.addDevice({ pubkey, endpoint, p256dh, auth, prefs, relays });
+      const prefs: Prefs = { replies: p['replies'] !== false, mentions: p['mentions'] !== false, likes: p['likes'] !== false, messages: p['messages'] === true };
+      const urls = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).slice(0, 8).flatMap((u) => relayUrl(u, o.allowLocal) ?? []))].slice(0, 4);
+      const relays = urls(body['relays']);
+      const dmRelays = prefs.messages ? urls(body['dmRelays']) : [];
+      const fresh = store.addDevice({ pubkey, endpoint, p256dh, auth, prefs, relays, dmRelays });
       notifier.changed();
       if (fresh) void notifier.deliver(store.find(endpoint, pubkey)!, { title: 'Notifications are on', body: 'You will hear from Yeti here.', path: '/activity', tag: 'welcome' }, 'welcome');
       return { ok: true };
@@ -215,7 +220,13 @@ export function serve(o: Options): Server {
       notifier.changed();
       return { ok: true };
     }
-    if (path === '/api/check') return { known: !!store.find(endpoint, pubkey) };
+    const device = store.find(endpoint, pubkey);
+    if (path === '/api/check') return { known: !!device, messages: !device?.prefs.messages || notifier.relays.hears(device.dmRelays) };
+    if (path === '/api/quiet') {
+      if (!device) throw new Refusal(404, 'This device is not registered.');
+      notifier.quiet(pubkey, (Array.isArray(body['ids']) ? body['ids'] : []).filter(isHex64).slice(0, 20));
+      return { ok: true };
+    }
     throw new Refusal(404, 'Not found.');
   }
 

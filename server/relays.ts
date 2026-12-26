@@ -35,15 +35,17 @@ class Relay {
   private timer?: ReturnType<typeof setTimeout>;
   private readonly asked = new Map<string, { onevent(e: unknown): void; done(): void }>();
   private n = 0;
+  /** Why private messages cannot be read here. Empty when they can. */
+  dmError = '';
 
   readonly url: string;
   private readonly onopen: (r: Relay) => void;
-  private readonly onevent: (e: unknown) => void;
+  private readonly onmessage: (r: Relay, type: string, sub: string, value: unknown) => void;
 
-  constructor(url: string, onopen: (r: Relay) => void, onevent: (e: unknown) => void) {
+  constructor(url: string, onopen: (r: Relay) => void, onmessage: (r: Relay, type: string, sub: string, value: unknown) => void) {
     this.url = url;
     this.onopen = onopen;
-    this.onevent = onevent;
+    this.onmessage = onmessage;
     this.connect();
   }
   private connect() {
@@ -73,12 +75,9 @@ class Relay {
       }
       if (!Array.isArray(m)) return;
       const asked = this.asked.get(String(m[1]));
-      if (m[0] === 'EVENT') (asked?.onevent ?? this.onevent)(m[2]);
-      else if (m[0] === 'EOSE') asked?.done();
-      else if (m[0] === 'CLOSED') {
-        if (asked) asked.done();
-        else this.error = String(m[2] ?? 'closed').slice(0, 120);
-      }
+      if (!asked) this.onmessage(this, String(m[0]), String(m[1]), m[2]);
+      else if (m[0] === 'EVENT') asked.onevent(m[2]);
+      else if (m[0] === 'EOSE' || m[0] === 'CLOSED') asked.done();
     });
     ws.on('close', () => {
       clearInterval(ping);
@@ -125,47 +124,103 @@ export const valid = (e: unknown): e is NostrEvent => {
   }
 };
 
+/** Who to listen for, by relay. Private messages are asked for on their own, because relays may refuse just those. */
+export interface Plan {
+  notes: Map<string, string[]>;
+  messages: Map<string, string[]>;
+}
+export interface Listener {
+  /** Notes are asked for from here on, in seconds. */
+  since(): number;
+  onnote(e: unknown): void;
+  /** `old`: it was already there when the relay was asked. */
+  onwrap(e: unknown, relay: string, old: boolean): void;
+  /** Everything old has been handed over for these people. */
+  oncaughtup(relay: string, people: string[]): void;
+}
+/** Envelopes carry a date of up to two days before they were sent, and may have waited a little for a connection. */
+export const WRAP_AGE = 3 * 86400;
+
 /** Keeps one connection to each relay and listens there for whoever reads from it. */
 export class Relays {
   private readonly open = new Map<string, Relay>();
-  private plan = new Map<string, string[]>();
-  private readonly subs = new Map<string, number>();
+  private plan: Plan = { notes: new Map(), messages: new Map() };
+  /** How many subscriptions of each sort a relay has. */
+  private readonly subs = new Map<string, Record<'w' | 'd', number>>();
+  /** Subscriptions still handing over what is old, with the people they are for. */
+  private readonly catching = new Map<string, string[]>();
+  private readonly to: Listener;
 
-  private readonly since: () => number;
-  private readonly onevent: (e: unknown) => void;
-
-  constructor(since: () => number, onevent: (e: unknown) => void) {
-    this.since = since;
-    this.onevent = onevent;
+  constructor(to: Listener) {
+    this.to = to;
   }
 
-  /** Who to listen for, by relay. */
-  watch(plan: Map<string, string[]>) {
+  watch(plan: Plan) {
     const old = this.plan;
     this.plan = plan;
+    const urls = new Set([...plan.notes.keys(), ...plan.messages.keys()]);
     for (const [url, r] of this.open)
-      if (!plan.has(url)) {
+      if (!urls.has(url)) {
         r.close();
         this.open.delete(url);
         this.subs.delete(url);
       }
-    for (const [url, people] of plan) {
+    for (const url of urls) {
       const r = this.open.get(url);
-      if (!r) this.open.set(url, new Relay(url, (x) => (this.subs.delete(url), this.subscribe(x)), this.onevent));
-      else if (people.join() !== old.get(url)?.join()) this.subscribe(r);
+      if (!r) {
+        this.open.set(
+          url,
+          new Relay(
+            url,
+            (x) => {
+              this.subs.delete(url);
+              this.listen(x, 'w');
+              this.listen(x, 'd');
+            },
+            (x, type, sub, value) => this.take(x, type, sub, value),
+          ),
+        );
+        continue;
+      }
+      if (plan.notes.get(url)?.join() !== old.notes.get(url)?.join()) this.listen(r, 'w');
+      if (plan.messages.get(url)?.join() !== old.messages.get(url)?.join()) this.listen(r, 'd');
     }
   }
-  private subscribe(r: Relay) {
+  private take(r: Relay, type: string, sub: string, value: unknown) {
+    const wraps = sub.startsWith('d');
+    const key = `${r.url} ${sub}`;
+    if (type === 'EVENT') {
+      if (wraps) this.to.onwrap(value, r.url, this.catching.has(key));
+      else this.to.onnote(value);
+    } else if (type === 'EOSE' && wraps) {
+      const people = this.catching.get(key);
+      this.catching.delete(key);
+      if (people) this.to.oncaughtup(r.url, people);
+    } else if (type === 'CLOSED') {
+      const why = String(value ?? 'closed').slice(0, 120);
+      if (wraps) r.dmError = why;
+      else r.error = why;
+    }
+  }
+  private listen(r: Relay, sort: 'w' | 'd') {
     if (r.state !== 'open') return;
-    const people = this.plan.get(r.url) ?? [];
-    const since = this.since();
+    const people = (sort === 'w' ? this.plan.notes : this.plan.messages).get(r.url) ?? [];
+    const subs = this.subs.get(r.url) ?? { w: 0, d: 0 };
+    if (sort === 'd') r.dmError = '';
     let n = 0;
     for (; n * CHUNK < people.length; n++) {
       const some = people.slice(n * CHUNK, (n + 1) * CHUNK);
-      r.send(['REQ', `w${n}`, { kinds: [1, 6, 7, 16], '#p': some, since }, { kinds: [10000], authors: some }]);
+      if (sort === 'w') r.send(['REQ', `w${n}`, { kinds: [1, 6, 7, 16], '#p': some, since: this.to.since() }, { kinds: [10000], authors: some }]);
+      else {
+        this.catching.set(`${r.url} d${n}`, some);
+        r.send(['REQ', `d${n}`, { kinds: [1059], '#p': some, since: Math.floor(Date.now() / 1000) - WRAP_AGE }]);
+      }
     }
-    for (let i = n; i < (this.subs.get(r.url) ?? 0); i++) r.send(['CLOSE', `w${i}`]);
-    this.subs.set(r.url, n);
+    for (let i = n; i < subs[sort]; i++) {
+      r.send(['CLOSE', `${sort}${i}`]);
+      this.catching.delete(`${r.url} ${sort}${i}`);
+    }
+    this.subs.set(r.url, { ...subs, [sort]: n });
   }
   /** Asks every open relay on the list and keeps the newest valid answer. */
   async latest(filter: Filter, urls: string[], ms = 4000): Promise<NostrEvent | undefined> {
@@ -181,8 +236,10 @@ export class Relays {
     return best;
   }
   status() {
-    return [...this.open.values()].map((r) => ({ url: r.url, state: r.state, error: r.error, people: this.plan.get(r.url)?.length ?? 0 }));
+    return [...this.open.values()].map((r) => ({ url: r.url, state: r.state, error: r.error, people: this.plan.notes.get(r.url)?.length ?? 0, messages: this.plan.messages.get(r.url)?.length ?? 0, dmError: r.dmError }));
   }
+  /** Whether at least one of these relays shows private messages. */
+  hears = (urls: string[]) => urls.some((u) => this.open.get(u)?.state === 'open' && !this.open.get(u)!.dmError);
   close() {
     for (const r of this.open.values()) r.close();
     this.open.clear();

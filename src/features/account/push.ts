@@ -1,21 +1,13 @@
 import { PUSH_SERVER } from '@/config';
 import { exclusive } from '@/lib/locks';
 import type { NostrClient } from '@/nostr';
+import { pushCall as call, pushKey as keyOf, type PushPrefs, type PushRecord as Saved } from '@/nostr/push';
 import { installed, platform } from './platform.ts';
 
 /** Notifications while the app is closed. A small server (`server/`) listens at relays and wakes the service worker. */
-export interface PushPrefs {
-  replies: boolean;
-  mentions: boolean;
-  likes: boolean;
-}
-export const PUSH_DEFAULTS: PushPrefs = { replies: true, mentions: true, likes: true };
-interface Saved {
-  prefs: PushPrefs;
-  /** Which address of this device the server was told. */
-  endpoint: string;
-}
-const keyOf = (pubkey: string) => `push:${pubkey}`;
+export type { PushPrefs };
+/** Alerts about private messages cannot leave out strangers or say who wrote, so they are a choice of their own. */
+export const PUSH_DEFAULTS: PushPrefs = { replies: true, mentions: true, likes: true, messages: false };
 
 export type PushSupport = 'yes' | 'install' | 'no';
 export function pushSupport(): PushSupport {
@@ -23,18 +15,6 @@ export function pushSupport(): PushSupport {
   // iPhones offer this only to apps on the Home Screen.
   if (platform() === 'ios' && !installed()) return 'install';
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window ? 'yes' : 'no';
-}
-
-async function call<T>(path: string, body?: string, headers: Record<string, string> = {}): Promise<T> {
-  let r: Response;
-  try {
-    r = await fetch(PUSH_SERVER + path, { ...(body ? { method: 'POST', body } : {}), headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, signal: AbortSignal.timeout(15000) });
-  } catch {
-    throw new Error('The notification server did not answer. Try again later.');
-  }
-  const v = (await r.json().catch(() => ({}))) as T & { error?: string };
-  if (!r.ok) throw new Error(v.error ?? 'The notification server had a problem. Try again later.');
-  return v;
 }
 
 const bytes = (base64url: string) => Uint8Array.from(atob(base64url.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
@@ -49,7 +29,13 @@ async function proof(client: NostrClient, pubkey: string, url: string, body: str
   return `Nostr ${btoa(JSON.stringify(e))}`;
 }
 
+const whereTo = (client: NostrClient, pubkey: string, prefs: PushPrefs) => ({
+  relays: (client.router.inbox(pubkey) ?? []).slice(0, 4),
+  dmRelays: prefs.messages ? (client.router.dmInbox(pubkey) ?? []) : [],
+});
+
 async function tell(client: NostrClient, pubkey: string, prefs: PushPrefs): Promise<void> {
+  if (prefs.messages && !client.router.dmInbox(pubkey)) throw new Error('Turn on private messages first, in Messages.');
   const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
   if (!reg) throw new Error('Not ready yet. Close the app, open it again and retry.');
   const key = bytes((await call<{ publicKey: string }>('/api/config')).publicKey);
@@ -63,10 +49,11 @@ async function tell(client: NostrClient, pubkey: string, prefs: PushPrefs): Prom
     throw new Error('This browser could not turn on notifications.');
   });
   const { endpoint, keys } = sub.toJSON();
-  const body = JSON.stringify({ endpoint, keys, prefs, relays: (client.router.inbox(pubkey) ?? []).slice(0, 4) });
+  const where = whereTo(client, pubkey, prefs);
+  const body = JSON.stringify({ endpoint, keys, prefs, ...where });
   const path = '/api/subscribe';
   await call(path, body, { authorization: await proof(client, pubkey, PUSH_SERVER + path, body) });
-  await client.db.set(keyOf(pubkey), { prefs, endpoint: endpoint! } satisfies Saved);
+  await client.db.set(keyOf(pubkey), { prefs, endpoint: endpoint!, relays: JSON.stringify(where) } satisfies Saved);
 }
 
 const alone = <T>(run: () => Promise<T>) => exclusive('yeti:push', run);
@@ -101,9 +88,20 @@ export async function keepPush(client: NostrClient, pubkey: string): Promise<voi
     const reg = await navigator.serviceWorker.getRegistration(import.meta.env.BASE_URL);
     if (!saved || !reg) return;
     const endpoint = (await reg.pushManager.getSubscription())?.endpoint;
-    if (endpoint === saved.endpoint && (await call<{ known: boolean }>('/api/check', JSON.stringify({ endpoint, pubkey }))).known) return;
+    const fine = endpoint === saved.endpoint && (await call<{ known: boolean }>('/api/check', JSON.stringify({ endpoint, pubkey }))).known;
+    // Only when the lists are here: not loaded is not the same as empty.
+    const listed = client.router.list(pubkey) && (!prefs.messages || client.router.dmInbox(pubkey));
+    const moved = !!listed && saved.relays !== JSON.stringify(whereTo(client, pubkey, prefs));
+    if (fine && (!moved || client.session.account?.kind !== 'local')) return;
     // A signer elsewhere would ask its owner out of the blue. Then the switch shows that it is off.
     if (client.session.account?.kind === 'local') await tell(client, pubkey, prefs);
     else await client.db.del(keyOf(pubkey));
   });
+}
+
+/** Whether an inbox lets the server listen. Some relays show private messages only to their owner. */
+export async function messagesHeard(client: NostrClient, pubkey: string): Promise<boolean> {
+  const saved = await client.db.get<Saved>(keyOf(pubkey));
+  if (!saved?.prefs.messages) return true;
+  return (await call<{ messages?: boolean }>('/api/check', JSON.stringify({ endpoint: saved.endpoint, pubkey }))).messages !== false;
 }

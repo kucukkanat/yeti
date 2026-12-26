@@ -1,6 +1,6 @@
 import type { NostrEvent } from 'nostr-tools/pure';
-import { isHex64, isMuted, meaning, message, nameOf, parentOf, PREF, tagged, type Message } from './meaning.ts';
-import { Relays, relayUrl, valid } from './relays.ts';
+import { isHex64, isMuted, meaning, message, nameOf, NEW_MESSAGE, parentOf, PREF, tagged, type Message } from './meaning.ts';
+import { Relays, relayUrl, valid, WRAP_AGE } from './relays.ts';
 import { now, type Device, type Store } from './store.ts';
 
 /** Delivers one message to a push service and says what it answered; 0 when it did not. */
@@ -11,6 +11,10 @@ const LOOK_BACK = 3600;
 /** Notes that tag more people than this are spam, or a conversation nobody can follow. */
 const MOST_TAGGED = 50;
 const KEEP = 2000;
+/** Time for a person's app to say that an envelope is only their own copy. */
+const HOLD_MS = 5000;
+/** Several messages at once are one alert. */
+const DM_PAUSE = 20;
 
 /** Listens for everyone who registered and sends what concerns them. */
 export class Notifier {
@@ -28,16 +32,22 @@ export class Notifier {
   private readonly store: Store;
   private readonly send: Send;
   private readonly allowLocal: boolean;
+  private readonly holdMs: number;
+  private closed = false;
+  private readonly lastDm = new Map<string, number>();
 
-  constructor(store: Store, send: Send, allowLocal = false) {
+  constructor(store: Store, send: Send, allowLocal = false, holdMs = HOLD_MS) {
     this.store = store;
     this.send = send;
     this.allowLocal = allowLocal;
+    this.holdMs = holdMs;
     this.from = Math.max(store.get<number>('alive') ?? 0, now() - LOOK_BACK);
-    this.relays = new Relays(
-      () => Math.max(now() - LOOK_BACK, this.from),
-      (e) => void this.take(e).catch(() => undefined),
-    );
+    this.relays = new Relays({
+      since: () => Math.max(now() - LOOK_BACK, this.from),
+      onnote: (e) => void this.take(e).catch(() => undefined),
+      onwrap: (e, relay, old) => this.wrap(e, relay, old),
+      oncaughtup: (relay, people) => store.prime(relay, people),
+    });
     this.timers.push(
       setInterval(() => store.set('alive', now()), 30000),
       setInterval(() => store.tidy(), 3600000),
@@ -49,6 +59,7 @@ export class Notifier {
     return now() - this.started;
   }
   close() {
+    this.closed = true;
     this.timers.forEach(clearInterval);
     clearTimeout(this.pending);
     this.store.set('alive', now());
@@ -72,7 +83,13 @@ export class Notifier {
       for (const u of devices.flatMap((d) => d.relays)) if (!plan.has(u)) own.set(u, (own.get(u) ?? new Set()).add(pk));
     // Those that serve the most people first.
     for (const [u, pks] of [...own].sort((a, b) => b[1].size - a[1].size)) if (plan.size < maxRelays) plan.set(u, [...pks].sort());
-    this.relays.watch(plan);
+    const messages = new Map<string, string[]>();
+    for (const [pk, devices] of [...this.people].sort((a, b) => (a[0] < b[0] ? -1 : 1)))
+      for (const u of new Set(devices.flatMap((d) => (d.prefs.messages ? d.dmRelays : []))))
+        if (messages.has(u)) messages.get(u)!.push(pk);
+        else if (plan.has(u) || new Set([...plan.keys(), ...messages.keys()]).size < maxRelays) messages.set(u, [pk]);
+    this.store.keepPrimed(messages);
+    this.relays.watch({ notes: plan, messages });
   }
 
   private lookup(key: string, filter: Parameters<Relays['latest']>[0], maxAge: number) {
@@ -114,6 +131,26 @@ export class Notifier {
       const m = message(e, what, me, nameOf(await this.profile(e.pubkey)), target);
       await Promise.all(devices.map((d) => this.deliver(d, m, what)));
     }
+  }
+  private wrap(input: unknown, relay: string, old: boolean) {
+    const e = input as NostrEvent;
+    if (!e || e.kind !== 1059 || !Array.isArray(e.tags) || !e.tags.every((t) => Array.isArray(t)) || !isHex64(e.id) || !(e.created_at > now() - WRAP_AGE)) return;
+    const me = tagged(e, 'p')[0];
+    if (!me || !this.people.get(me)?.some((d) => d.prefs.messages) || !valid(e)) return;
+    // Marked for this person only: nobody can silence an envelope for someone else.
+    const mark = `${me}:${e.id}`;
+    // There before anyone listened. After a lost connection, what is old may still be news.
+    if (old && !this.store.isPrimed(relay, me)) return void this.store.see(mark);
+    setTimeout(() => {
+      if (this.closed || !this.store.see(mark) || this.store.settings.paused) return;
+      if ((this.lastDm.get(me) ?? 0) > now() - DM_PAUSE || !this.room(`messages:${me}`)) return;
+      this.lastDm.set(me, now());
+      for (const d of this.people.get(me) ?? []) if (d.prefs.messages) void this.deliver(d, NEW_MESSAGE, 'private message').catch(() => undefined);
+    }, this.holdMs);
+  }
+  /** Envelopes a person sent to themselves. */
+  quiet(pubkey: string, ids: string[]) {
+    for (const id of ids) this.store.see(`${pubkey}:${id}`);
   }
   private room(me: string): boolean {
     const recent = (this.sentTo.get(me) ?? []).filter((t) => t > now() - 3600);
