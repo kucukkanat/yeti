@@ -18,7 +18,7 @@ export function normalizeRelayUrl(input: string, allowLocal = false): string | n
   } else {
     if (u.protocol !== 'wss:') return null;
     if (!host.includes('.') || /\.(onion|local|internal|lan)$/.test(host) || host.startsWith('[')) return null;
-    if (/^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(host)) return null;
+    if (/^(0|10|127|169\.254|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\./.test(host)) return null;
   }
   if (u.protocol !== 'wss:' && u.protocol !== 'ws:') return null;
   const path = u.pathname.replace(/\/+$/, '');

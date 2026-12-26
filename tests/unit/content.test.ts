@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseContent } from '@/nostr/content';
 import { nevent, npub, parseEntity } from '@/nostr/entities';
 import { parseProfile, safeUrl } from '@/nostr/profile';
-import { nsecEncode } from 'nostr-tools/nip19';
+import { noteEncode, nsecEncode } from 'nostr-tools/nip19';
 import { someone } from './helpers';
 
 const parse = (content: string, tags: string[][] = []) => parseContent({ content, tags });
@@ -37,6 +37,10 @@ describe('parseContent', () => {
 });
 
 describe('entities', () => {
+  it('leaves no gap where a quote was taken out of the end', () => {
+    const { tokens } = parseContent({ content: `look at this\n\nnostr:${noteEncode('a'.repeat(64))}\n\u200b\n`, tags: [] });
+    expect(tokens.map((t) => t.type)).toEqual(['text', 'quote']);
+  });
   it('refuses secrets', () => {
     expect(parseEntity(nsecEncode(someone().sk))).toBeNull();
     expect(parseEntity('npub1garbage')).toBeNull();

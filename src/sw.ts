@@ -29,6 +29,26 @@ registerRoute(
   },
 );
 
+/**
+ * The yeti's animations are too large to fetch before they are needed. Kept from the first time one is
+ * shown and renewed in the background, because their addresses stay the same between versions.
+ */
+const MASCOT = `${STORAGE_PREFIX}-mascot`;
+registerRoute(
+  ({ url, sameOrigin }) => sameOrigin && url.href.startsWith(`${self.registration.scope}mascot/`),
+  async ({ request, event }) => {
+    const cache = await caches.open(MASCOT);
+    const kept = await cache.match(request);
+    const fresh = fetch(request).then(async (r) => {
+      if (r.ok) await cache.put(request, r.clone());
+      return r;
+    });
+    if (!kept) return fresh;
+    event.waitUntil(fresh.catch(() => undefined));
+    return kept;
+  },
+);
+
 self.addEventListener('message', (e) => {
   if ((e.data as { type?: string } | null)?.type === 'SKIP_WAITING') void self.skipWaiting();
 });

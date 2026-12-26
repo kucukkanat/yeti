@@ -171,19 +171,25 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
 
   useImperativeHandle(ref, () => ({ toTop: () => go(0), flyTo: (id) => ids.current.includes(id) && go(ids.current.indexOf(id)) }), [go]);
   useCardGestures(scroller, gestures);
+  const pulled = useRef<number | undefined>(undefined);
   useStretchPull(scroller, content, refresh, {
     stretch: (p) => {
+      pulled.current = p;
       if (found) setFound(null);
       if (band.current) move(band.current).set({ y: Math.max(0, 46 - p * 46), scaleY: 0.85 + Math.min(1.3, p) * 0.15 });
     },
     release: (yes) => {
+      pulled.current = undefined;
       if (yes && band.current) void hop(band.current);
     },
     result: (n) => {
       setFound(n ? `${n} new` : 'Nothing new yet');
       if (n && band.current) void hop(band.current, 1.3);
     },
-    settled: () => setFound(null),
+    settled: () => {
+      pulled.current = undefined;
+      setFound(null);
+    },
   });
 
   const from = Math.max(0, current - BEFORE);
@@ -196,7 +202,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, gestures }
             {found}
           </span>
           <div ref={band}>
-            <Mascot pose={found ? (found.endsWith('new') ? 'wave' : 'shrug') : 'search'} size={92} />
+            <Mascot pose={found ? (found.endsWith('new') ? 'happy' : 'shrug') : 'idle'} size={92} pull={pulled} pokeable={false} />
           </div>
         </div>
         {height > 0 && items.slice(from, current + AFTER + 1).map((i, n) => <DeckCard key={i.id} item={i} height={height} index={from + n} current={from + n === current} />)}

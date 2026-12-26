@@ -18,7 +18,7 @@ Open `http://localhost:5173/?as=sam` to be signed in as Sam. Other ids: mara, to
 | --- | --- |
 | `npm run typecheck` / `lint` / `test` | Must be clean before you hand over |
 | `npm test -- timeline` | One test file |
-| `npm run build` | Production build. Fails if first-load JS is over 170 KB gzip (now about 107) |
+| `npm run build` | Production build. Fails if first-load JS is over 170 KB gzip (now about 125) |
 | `npm run e2e` | Builds mock mode into `dist-mock`, runs every `tests/e2e/*.e2e.ts` in Chromium at 390x844, screenshots in `tests/e2e/shots` |
 | `node tests/e2e/run.ts sheet` | Only tests whose name contains "sheet", using the last mock build |
 | `npm run check` | typecheck, lint, test, build |
@@ -180,22 +180,29 @@ Always change replaceable lists through `editList` or a method built on it. It c
 ## How the core works
 
 - **Pool** (`pool.ts`, `relay.ts`): connects on demand, closes after 30 s without use, reconnects with jittered backoff and asks only for what it missed. Signs in to a relay (NIP-42) only when the relay insists.
-- **Routing** (`routing.ts`): reads people's notes from the relays they write to, using as few relays as cover everyone twice. Mentions go to the read relays of whoever is tagged. No list means the default relays. Relay addresses are untrusted: wss only, no private hosts.
+- **Routing** (`routing.ts`): reads people's notes from the relays they write to, using as few relays as cover everyone twice. Anyone those choices do not lead to a default relay for is also read from two defaults, because many listed relays are gone or refuse strangers. Mentions go to the read relays of whoever is tagged. No list means the default relays. Relay addresses are untrusted: wss only, no private hosts.
 - **Ingest** (`client.ts`): shape check, filter check, signature check in the crypto worker, then the store.
 - **Storage** (`db.ts`): events, publish queue and small values in IndexedDB. Notes and reactions are pruned beyond 12,000 rows; own events never are. If storage is blocked the app runs from memory.
 - **Keys** (`crypto/`): private keys live in the worker, sealed at rest with a WebCrypto key that cannot be exported. Pages only see them if someone exports.
 - **Publish queue** (`publish-queue.ts`): survives restarts, waits while offline, retries each relay up to eight times, stops when a relay refuses for good.
 - **CSP** is added at build time in `vite.config.ts`: no inline scripts or style elements. React's `style` prop is fine.
-- **Service worker** (`src/sw.ts`): precaches the app, serves every address from it, shows push notifications and opens their path. Updates wait for a tap on Restart.
+- **Service worker** (`src/sw.ts`): precaches the app and the generated avatars, serves every address below its folder from the cache, and keeps the mascot's animation sheets after their first use. Updates wait for a tap on Restart.
 
 - **Media** (`src/features/media/`): a tap on any `MediaGrid` opens the full-screen viewer; pass `onOpen` only to do something else. Composers call `prepareMedia(file)` from `@/features/media/prepare` before `uploadBlob`: it turns, shrinks and re-draws photos, and blanks the location in MP4 video. This folder may be imported by other features.
 - **Search** (`src/features/discover/search.ts`): this device first, then `SEARCH_RELAYS` (NIP-50). Relays that ignore the question are filtered out by matching again. Account keys typed into search are never sent.
-- **Helper** (`server/`, see its README): optional. `src/lib/helper.ts` has `smallImage(url, width)` and `linkPreview(url)`; both do the plain thing when `VITE_HELPER_URL` is not set. `Avatar`, `MediaGrid` and `LinkCard` use them.
+- **No backend.** `server/` is a parked draft of a helper for push notifications and link previews. Nothing in the app uses it, and it is not part of the build.
+
+## Hosting
+
+- A static site in the folder `/yeti/`. `VITE_BASE` changes the folder; development runs at `/`. Paths inside the app never contain it: `src/lib/base.ts` adds and removes it (`href`, `fromHref`, `shareUrl`), `Link` and `nav` already use it. Files in `public/` need `import.meta.env.BASE_URL`.
+- The build writes `404.html` (a copy of `index.html`, for deep links before the service worker is there) and `.nojekyll`.
+- The origin is shared with other pages. Everything we store starts with `STORAGE_PREFIX`; never list or clear storage. `tests/e2e/journey.e2e.ts` checks this.
 
 ## Tests
 
 - Unit: `tests/unit/helpers.ts` has `relay()`, `makeClient([urls])`, `someone()` (a person who can sign) and `until(check)`. No mocks: tests use the real client against the mock relay.
 - `MockRelay` options: `latency`, `refuse(event)`, `requireAuth`. Look at `relay.received` and `relay.requests`, or call `dropConnections()`.
+- `tests/e2e/journey.e2e.ts` walks through several features at once: first start to first answer, writing offline, shared origin, desktop.
 - E2E: `test(name, async ({ open, shot, a, b, world }) => ...)` from `tests/e2e/harness.ts`. `open({ as, path, mode, dark, desktop })`; `touch(page)` gives real touch drags. Any console error fails the test. `world.notes` has the seeded notes by short name.
 - Sample data is in `tests/mock-relay/seed.ts`. Ines, Otto and Noor write to relay B only, so a feed that shows them proves routing works.
 

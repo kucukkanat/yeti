@@ -91,7 +91,7 @@ export async function runAll(only?: string) {
         page.setDefaultTimeout(8000);
         page.on('pageerror', (e: Error) => errors.push(e.message));
         page.on('console', (m: any) => {
-          if (m.type() === 'error' && !/WebSocket connection|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/.test(m.text())) errors.push(m.text());
+          if (m.type() === 'error' && !/WebSocket connection|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION/.test(m.text()) && !(/ERR_FAILED/.test(m.text()) && /\/mascot\//.test(m.location()?.url ?? ''))) errors.push(`${m.text()} ${m.location()?.url ?? ''}`);
         });
         await page.goto(BASE + path + (as ? `${path.includes('?') ? '&' : '?'}as=${as}` : ''));
         return page;

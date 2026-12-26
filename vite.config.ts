@@ -74,7 +74,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
         filename: 'sw.ts',
         registerType: 'prompt',
         injectRegister: false,
-        injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'flock/*.webp'], globIgnores: ['404.html', '**/*{cyrillic,vietnamese}*'] },
+        injectManifest: { globPatterns: ['**/*.{js,css,html,svg,png,woff2}', 'flock/*.webp', 'mascot/still.webp'], globIgnores: ['404.html', '**/*{cyrillic,vietnamese}*'] },
         manifest: {
           id: base,
           name: APP_NAME,

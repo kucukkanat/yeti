@@ -88,7 +88,7 @@ export function suggestTopics(notes: NostrEvent[], since: number, limit = 6): To
     if (e.created_at < since) continue;
     const tags = new Set(tagValues(e, 't').map((t) => t.toLowerCase()));
     if (tags.size > 6) continue;
-    for (const t of tags) if (/^[\p{L}\p{N}_]{2,30}$/u.test(t)) by.set(t, (by.get(t) ?? new Set()).add(e.pubkey));
+    for (const t of tags) if (/^(?!\d+$)[\p{L}\p{N}_]{2,22}$/u.test(t)) by.set(t, (by.get(t) ?? new Set()).add(e.pubkey));
   }
   const own = [...by].sort((a, b) => b[1].size - a[1].size || (a[0] < b[0] ? -1 : 1)).map(([tag, who]) => ({ tag, people: [...who] }));
   const rest = EVERGREEN.filter((t) => !by.has(t)).map((tag) => ({ tag, people: [] }));

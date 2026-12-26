@@ -129,9 +129,10 @@ export function parseContent(event: Pick<NostrEvent, 'content' | 'tags'>): Parse
   addText(src.slice(at));
 
   // Taking a media link out can leave empty lines or trailing spaces behind.
-  const blank = (t: Token | undefined) => t?.type === 'break' || (t?.type === 'text' && !t.text.trim());
+  const blank = (t: Token | undefined) => t?.type === 'break' || (t?.type === 'text' && !t.text.replace(/[\u200b-\u200d\ufeff\u2060]/g, '').trim());
   while (tokens.length && blank(tokens[0])) tokens.shift();
-  while (tokens.length && blank(tokens.at(-1))) tokens.pop();
+  // Quotes are drawn below the text, so empty lines in front of them at the end would only be a gap.
+  for (let i = tokens.length - 1; i >= 0 && (blank(tokens[i]) || tokens[i]!.type === 'quote'); i--) if (blank(tokens[i])) tokens.splice(i, 1);
   const tidy: Token[] = [];
   let breaks = 0;
   for (const t of tokens) {

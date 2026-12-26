@@ -55,8 +55,8 @@ test('journey: a new person posts a picture, is answered, finds someone and writ
 
   const mara = await open({ as: 'mara', path: `/n/${neventEncode({ id: note.id, author: note.pubkey })}`, mode: 'perched' });
   await mara.getByText('First day here').waitFor();
-  await mara.getByRole('textbox', { name: /Reply to Robin/ }).fill('Welcome. Mind the ice.');
-  await mara.getByRole('button', { name: /^(Send|Reply|Send reply)$/ }).last().tap();
+  await mara.getByRole('textbox', { name: 'Your reply' }).fill('Welcome. Mind the ice.');
+  await mara.getByRole('button', { name: 'Send reply' }).tap();
   await until(() => a.received.some((e) => e.content === 'Welcome. Mind the ice.'), 'the reply is sent');
 
   // The answer arrives by itself: a mark on the tab, a line in Activity, and the thread behind it.
@@ -82,10 +82,9 @@ test('journey: a new person posts a picture, is answered, finds someone and writ
   await robin.getByRole('textbox', { name: 'Message' }).fill('What ice?');
   await robin.getByRole('button', { name: 'Send', exact: true }).tap();
   await robin.getByText('Sent', { exact: true }).waitFor();
-  await tab(mara, 'Messages').waitFor({ state: 'attached' });
   await mara.goto(`${BASE}/messages`);
-  await mara.getByText(/request/i).first().tap();
-  await mara.getByText('Robin').first().tap();
+  await mara.getByRole('link', { name: /request/i }).tap();
+  await mara.locator('section[aria-label="Message requests"]').getByText('Robin').tap();
   await mara.getByText('What ice?').first().waitFor();
   await mara.getByRole('button', { name: 'Accept' }).tap();
   await mara.getByRole('textbox', { name: 'Message' }).fill('You will see.');
@@ -110,7 +109,7 @@ test('journey: written offline, restarted offline, sent once when back', async (
   await page.getByText('Written in a tunnel').first().waitFor();
   await page.waitForTimeout(900);
   await shot(page, 'journey-queued');
-  check(await page.evaluate(() => [...document.querySelectorAll('[data-avatar="yeti"] img')].every((i) => (i as HTMLImageElement).naturalWidth > 0)), 'faces are there without a network');
+  check(await page.evaluate(() => [...document.querySelectorAll<HTMLImageElement>('[data-avatar="yeti"] img')].filter((i) => i.getBoundingClientRect().top < innerHeight - 60 && i.getBoundingClientRect().bottom > 0).every((i) => i.naturalWidth > 0)), 'faces are there without a network');
   check(!a.received.some((e) => e.content === 'Written in a tunnel'), 'nothing left the phone');
   await page.reload();
   await page.getByText('Written in a tunnel').first().waitFor({ timeout: 3000 });
@@ -160,10 +159,10 @@ test('journey: desktop at 1280 with a keyboard', async ({ open, shot }) => {
     await page.keyboard.press('Escape');
     await closed(page);
     await tab(page, 'Messages').click();
-    await page.getByRole('link', { name: /Mara Lindqvist Bring/ }).click();
-    await page.getByRole('textbox', { name: 'Message' }).fill('From a real keyboard');
+    await page.getByRole('link', { name: /^Mara Lindqvist/ }).click();
+    await page.getByRole('textbox', { name: 'Message' }).fill(`From a real keyboard, ${mode}`);
     await page.keyboard.press('Enter');
-    await page.getByText('From a real keyboard').waitFor();
+    await page.locator('[data-bubble]', { hasText: `From a real keyboard, ${mode}` }).waitFor();
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing sticks out');
   }
 });

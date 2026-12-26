@@ -8,7 +8,7 @@ describe('relay addresses', () => {
   it('canonicalises and refuses unsafe hosts', () => {
     expect(normalizeRelayUrl('Relay.Example.com/')).toBe('wss://relay.example.com');
     expect(normalizeRelayUrl('wss://relay.example.com:443/a/')).toBe('wss://relay.example.com/a');
-    for (const bad of ['ws://relay.example.com', 'wss://localhost', 'wss://192.168.1.4', 'wss://10.0.0.1', 'wss://x.onion', 'wss://[::1]', 'wss://u:p@a.com', 'https://a.com', 'wss://intranet', ''])
+    for (const bad of ['ws://relay.example.com', 'wss://localhost', 'wss://192.168.1.4', 'wss://10.0.0.1', 'wss://100.83.100.3:4848', 'wss://x.onion', 'wss://[::1]', 'wss://u:p@a.com', 'https://a.com', 'wss://intranet', ''])
       expect(normalizeRelayUrl(bad), bad).toBeNull();
     expect(normalizeRelayUrl('ws://localhost:7777', true)).toBe('ws://localhost:7777');
     expect(normalizeRelayUrl('ws://192.168.0.2', true)).toBeNull();
@@ -34,6 +34,12 @@ describe('planReads', () => {
     const tight = planReads(['a', 'd'], (p) => lists[p] ?? null, ['def'], { perAuthor: 1, maxRelays: 1 });
     expect([...tight.values()].flat().sort()).toEqual(['a', 'd']);
   });
+  it('also asks the best fallbacks about people whose own relays may be closed', () => {
+    const plan = planReads(['a', 'd', 'x'], (p) => ({ ...lists, x: ['def1', 'r9'] })[p] ?? null, ['def1', 'def2', 'def3'], { net: true, health: (u) => (u === 'def3' ? -1 : u === 'def2' ? 1 : 0) });
+    expect(plan.get('def2')?.sort()).toEqual(['a', 'd']);
+    expect(plan.get('def1')?.sort()).toEqual(['a', 'd', 'x']);
+    expect(plan.has('def3')).toBe(false);
+  });
 });
 
 describe('Router', () => {
@@ -44,7 +50,7 @@ describe('Router', () => {
   store.add(bob.sign(10050, '', [['relay', 'wss://dm.example.com']]));
   const router = new Router(store, { defaults: ['wss://d.example.com'], indexers: ['wss://i.example.com'], normalize: (u) => normalizeRelayUrl(u) });
   it('reads from write relays', () => {
-    expect(router.requests([{ kinds: [1], authors: [bob.pk] }])).toEqual([{ url: 'wss://bob-out.example.com', filters: [{ kinds: [1], authors: [bob.pk] }] }]);
+    expect(router.requests([{ kinds: [1], authors: [bob.pk] }])).toEqual(['wss://bob-out.example.com', 'wss://d.example.com'].map((url) => ({ url, filters: [{ kinds: [1], authors: [bob.pk] }] })));
   });
   it('delivers replies to the inbox of whoever is tagged', () => {
     expect(router.publishTargets(me.sign(1, 'hi', [['p', bob.pk]])).sort()).toEqual(['wss://bob-in.example.com', 'wss://w.example.com']);

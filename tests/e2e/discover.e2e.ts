@@ -91,7 +91,10 @@ test('discover pasted ids and addresses', async ({ open, world, shot, a }) => {
   await field(page).fill(nsecEncode(PEOPLE.sam.sk));
   await page.getByText('That is an account key').waitFor();
   await page.waitForTimeout(600);
-  check(!a.requests.slice(asked).some((f) => f.some((x) => x.search)), 'the key was not sent');
+  const sent = a.requests.slice(asked).flat();
+  check(!JSON.stringify(a.requests).includes('nsec1'), 'the key was not sent');
+  // Words typed before may still be on their way out, but nothing else.
+  check(sent.every((x) => !x.search || x.search === 'noor'), `only earlier words were asked: ${sent.map((x) => x.search).join()}`);
   await field(page).fill('nobody@hives.example');
   await page.getByText('Nobody is listed at nobody@hives.example.').waitFor();
 });

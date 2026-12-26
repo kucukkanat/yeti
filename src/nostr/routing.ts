@@ -31,6 +31,8 @@ export interface PlanOptions {
   perAuthor?: number;
   maxRelays?: number;
   health?: (url: string) => number;
+  /** Also read everyone from the best fallback relays. Many people list servers that are gone or refuse strangers. */
+  net?: boolean;
 }
 
 /**
@@ -41,7 +43,7 @@ export function planReads(
   authors: string[],
   writeRelays: (pubkey: string) => string[] | null,
   fallback: string[],
-  { perAuthor = 2, maxRelays = 14, health = () => 0 }: PlanOptions = {},
+  { perAuthor = 2, maxRelays = 14, health = () => 0, net = false }: PlanOptions = {},
 ): Map<string, string[]> {
   const plan = new Map<string, Set<string>>();
   const assign = (url: string, pk: string) => {
@@ -94,6 +96,11 @@ export function planReads(
   // Whoever is still not covered at all is read from the fallback relays.
   const covered = new Set([...plan.values()].flatMap((s) => [...s]));
   for (const pk of need.keys()) if (!covered.has(pk)) for (const f of fallback) assign(f, pk);
+  if (net && fallback.length) {
+    // Two, because no single one has everything.
+    const best = [...fallback].sort((a, b) => health(b) - health(a)).slice(0, 2);
+    for (const pk of new Set(authors)) if (!fallback.some((f) => plan.get(f)?.has(pk) && health(f) >= 0)) for (const f of best) assign(f, pk);
+  }
   return new Map([...plan].map(([url, s]) => [url, [...s]]));
 }
 
@@ -144,7 +151,7 @@ export class Router {
     const extra = hints.flatMap((h) => this.cfg.normalize(h) ?? []).slice(0, 3);
     for (const f of filters) {
       if (f.authors) {
-        const plan = planReads(f.authors, this.writeRelays, this.defaults, { health: this.cfg.health });
+        const plan = planReads(f.authors, this.writeRelays, this.defaults, { health: this.cfg.health, net: true });
         for (const [url, authors] of plan) push(url, { ...f, authors });
         for (const url of extra) if (!plan.has(url)) push(url, f);
         continue;

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 import { CLIPS, FRAME, type Clip } from './mascot-clips.ts';
 import css from './Mascot.module.css';
 
@@ -29,8 +29,8 @@ const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || doc
 interface Props {
   pose?: MascotPose;
   size?: number;
-  /** 0 to 1: stretches him under the finger while a list is pulled. Overrides the pose while set. */
-  pull?: number;
+  /** Holds 0 to 1 while a list is pulled: he stretches under the finger, without renders. Wins over the pose while set. */
+  pull?: RefObject<number | undefined>;
   /** Let people poke him. */
   pokeable?: boolean;
 }
@@ -39,8 +39,6 @@ interface Props {
 export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<(clip: Clip) => void>(() => {});
-  const pulled = useRef(pull);
-  pulled.current = pull;
   const pokes = useRef<number[]>([]);
   const h = Math.round((size * FRAME.h) / FRAME.w);
 
@@ -53,7 +51,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     let began = 0;
     let shown = -1;
     let raf = 0;
-    let seen = true;
+    let seen = false;
     let gone = false;
 
     const cell = (i: HTMLImageElement, c: Clip, f: number) => {
@@ -90,7 +88,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     };
     const tick = (now: number) => {
       raf = 0;
-      const p = pulled.current;
+      const p = pull?.current;
       if (p !== undefined && CLIPS.pull) {
         if (clip !== 'pull') { if (!waiting) { waiting = true; start('pull'); } }
         else { waiting = false; draw(Math.round(Math.min(1, Math.max(0, p)) * (info('pull').frames - 1)), now); }
@@ -109,14 +107,22 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true }: Pro
     let waiting = false;
     const wake = () => { if (!raf && seen && !gone && !document.hidden) raf = requestAnimationFrame(tick); };
     play.current = (c) => { waiting = false; start(c); };
-    start(clip);
-    // Ready for the next moment, once the current one is on screen.
-    const idle = window.setTimeout(() => { void sheet('idle').catch(() => {}); }, 400);
-    const io = new IntersectionObserver(([e]) => { seen = !!e?.isIntersecting; wake(); });
+    // The sheets are large, so nothing is fetched before he comes into view. In the feed he waits above the first note.
+    let idle = 0;
+    const io = new IntersectionObserver(([e]) => {
+      // Touching the edge from outside counts as intersecting, hence the ratio.
+      seen = (e?.intersectionRatio ?? 0) > 0;
+      if (seen && !idle) {
+        if (!img) start(clip);
+        // Ready for the next moment, once the current one is on screen.
+        idle = window.setTimeout(() => { void sheet('idle').catch(() => {}); }, 400);
+      }
+      wake();
+    }, { threshold: [0, 0.02] });
     io.observe(el);
     document.addEventListener('visibilitychange', wake);
     return () => { gone = true; cancelAnimationFrame(raf); clearTimeout(idle); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
-  }, [pose]);
+  }, [pose, pull]);
 
   const poke = () => {
     if (calm()) return;
