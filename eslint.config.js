@@ -6,7 +6,7 @@ import ts from 'typescript-eslint';
 const features = ['feed', 'account', 'messages', 'discover', 'library'];
 
 export default ts.config(
-  { ignores: ['dist', 'server/dist', 'dist-mock', 'node_modules', 'design', '**/*.dc.html', '**/.wrangler', '**/node_modules'] },
+  { ignores: ['dist', 'server/target', 'dist-mock', 'node_modules', 'design', '**/*.dc.html', '**/.wrangler', '**/node_modules'] },
   js.configs.recommended,
   ...ts.configs.strict,
   hooks.configs.flat['recommended-latest'],
@@ -27,7 +27,7 @@ export default ts.config(
       ],
     },
   },
-  { files: ['tests/**', 'scripts/**', 'server/**'], rules: { 'no-console': 'off' } },
+  { files: ['tests/**', 'scripts/**', 'server/public/**'], rules: { 'no-console': 'off' } },
   // Features never import each other. Link by URL (src/app/links.ts) instead.
   ...features.map((name) => ({
     files: [`src/features/${name}/**`],

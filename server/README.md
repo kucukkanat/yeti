@@ -1,16 +1,16 @@
 # Push server
 
-Sends the app's notifications. It listens at relays for notes that name someone who turned notifications on, and passes them to the push service of their browser. One small Node process with a SQLite file, and an admin page.
+Sends the app's notifications. It listens at relays for notes that name someone who turned notifications on, and passes them to the push service of their browser. One small program in Rust with a SQLite file, and an admin page. It uses about 6 MB of memory.
 
 ## Deploy to exe.dev
 
-Needs an [exe.dev](https://exe.dev) account with a plan, and its SSH key on this computer.
+Needs an [exe.dev](https://exe.dev) account with a plan, its SSH key on this computer, and Rust on Linux x86-64.
 
 ```
 ./deploy.sh yeti-push          # name of the VM, must be free on exe.dev
 ```
 
-The first run creates the VM and opens its web address to everyone; notifications are asked for by phones that are not signed in there. Run it again to deploy changes. It bundles the server into one JavaScript file first (`npm run build`), which takes about 40% less memory than running the `.ts` files. `setup.sh` is the part that runs on the VM: Node, a user of its own, and the systemd service `yeti-push`, which starts again after a crash or a restart.
+The first run creates the VM and opens its web address to everyone; notifications are asked for by phones that are not signed in there. Run it again to deploy changes. `setup.sh` is the part that runs on the VM: a user of its own and the systemd service `yeti-push`, which starts again after a crash or a restart. The program before this one stays beside it as `/usr/local/bin/yeti-push.old`.
 
 Without a computer: `https://exe.dev/shell` takes the same commands as `ssh exe.dev`, for example `share set-public yeti-push`.
 
@@ -29,11 +29,10 @@ People and devices (test, remove), relay connections, recent results, who can re
 ## Run locally
 
 ```
-npm install
-ADMIN_PASSWORD=at-least-12-characters npm start     # http://localhost:8080
+ADMIN_PASSWORD=at-least-12-characters cargo run     # http://localhost:8080
 ```
 
-`ALLOW_LOCAL=1` accepts `ws://localhost` relays and any push address; never set it on a public server. Start the app with `VITE_PUSH_SERVER=http://localhost:8080`. Tests: `npm test -- push-server` in the main folder.
+`ALLOW_LOCAL=1` accepts `ws://localhost` relays and any push address; never set it on a public server. Start the app with `VITE_PUSH_SERVER=http://localhost:8080`. Tests: `npm run test:push` in the main folder. They build the program and drive it from outside: a relay, a browser that decrypts what it is sent, and the admin page.
 
 ## What it does and does not do
 

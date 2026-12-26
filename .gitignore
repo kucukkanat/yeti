@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-mock/
 server/data/
+server/target/
 .venv/
 __pycache__/
 *.log

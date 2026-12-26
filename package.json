@@ -17,6 +17,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:push": "cargo build --release --manifest-path server/Cargo.toml && cargo test --manifest-path server/Cargo.toml && vitest run -c vitest.push.config.ts",
     "e2e": "npm run build:mock && node tests/e2e/run.ts",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
