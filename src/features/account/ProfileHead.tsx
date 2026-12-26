@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react';
+import { links } from '@/app';
+import { shareUrl } from '@/lib/base';
 import type { Profile } from '@/nostr';
 import { parseContent, useMe, useVerifiedAddress } from '@/nostr';
-import { Avatar, openMedia, Pressable, RichText } from '@/ui';
+import { Avatar, IconButton, openMedia, Pressable, RichText } from '@/ui';
 import css from './account.module.css';
+import { copy } from './parts.tsx';
 
 const host = (url: string) => {
   const u = new URL(url);
@@ -34,7 +37,10 @@ export function ProfileHead({ profile, avatarRef, action, children }: { profile:
             <Avatar pubkey={profile.pubkey} size={92} />
           )}
         </div>
-        {action}
+        <div className={css['headActions']}>
+          <IconButton icon="share" label="Copy profile link" className={css['share']} onClick={() => void copy(shareUrl(links.profile(profile.pubkey)), 'Link copied')} />
+          {action}
+        </div>
       </div>
       <div>
         <h2 className={css['big']} data-part="name">{profile.named ? profile.name : 'No name yet'}</h2>

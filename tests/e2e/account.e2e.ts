@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { nsecEncode } from 'nostr-tools/nip19';
+import { npubEncode, nsecEncode } from 'nostr-tools/nip19';
 import { PEOPLE } from '../mock-relay/seed.ts';
 import { MockSigner } from '../mock-relay/signer.ts';
 import { BASE, check, SHOTS, test, touch, until } from './harness.ts';
@@ -209,6 +209,21 @@ test('account: profile, follow, mute', async ({ open, shot, a }) => {
   await page.getByRole('button', { name: 'Undo' }).click();
   await page.locator('section article').first().waitFor();
   check((await page.locator('main article').getByText('nothing').count()) === 0, 'feed is there');
+});
+
+test('account: the button on a profile copies its link', async ({ open, shot }) => {
+  for (const mode of ['deck', 'perched'] as const)
+    for (const [path, who] of [[`/p/${PEOPLE.noor.pubkey}`, 'noor'], ['/you', 'sam']] as const) {
+      const page = await open({ as: 'sam', path, mode, dark: who === 'sam' });
+      await page.evaluate(() => {
+        navigator.clipboard.writeText = async (t: string) => void ((window as unknown as { copied: string }).copied = t);
+      });
+      await page.getByRole('button', { name: 'Copy profile link' }).tap();
+      await page.getByText('Link copied').waitFor();
+      const copied = await page.evaluate(() => (window as unknown as { copied: string }).copied);
+      check(copied === `${BASE}/p/${npubEncode(PEOPLE[who].pubkey)}`, `${who}: ${copied}`);
+      await shot(page, `account-share-${who}-${mode}`);
+    }
 });
 
 test('account: edit profile', async ({ open, shot, a }) => {

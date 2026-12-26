@@ -180,6 +180,15 @@
   justify-content: space-between;
   gap: 12px;
 }
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.share {
+  background: var(--soft);
+  color: var(--on-soft);
+}
 .about {
   font-size: 20px;
   font-weight: 600;
