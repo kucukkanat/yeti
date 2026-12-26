@@ -214,6 +214,23 @@ class Yeti:
             for o,v in l: o.hide_render=n!=mo; o.data.vertices.foreach_set('co',(v@hd[:3,:3].T+hd[:3,3]).astype('f').ravel()); o.data.update()
     def axis(s,P,W):
         b=W.argmax(1); a=np.stack([H[x] for x in B])[b]; u=np.stack([T[x]-H[x] for x in B])[b]; h=np.clip(((P-a)*u).sum(1)/(u*u).sum(1),0,1); return a+h[:,None]*u
+def _bind(self,rig):
+    """Skins every mesh to the armature with the same weights the baker uses. Fur follows its main bone here; its springs live in this script."""
+    parts=[(o,v,W) for o,v,W,_ in self.parts]+[(o,v,weights(v,['head'])) for o,v,_ in self.face]+[(o,v,weights(v,['head'])) for l in self.m.values() for o,v in l]
+    for o,v,W in parts:
+        o.data.vertices.foreach_set('co',v.astype('f').ravel()); o.data.update(); o.parent=rig; m=o.modifiers.new('rig','ARMATURE'); m.object=rig
+        for i,b in enumerate(B):
+            w=W[:,i]; idx=np.nonzero(w>.01)[0]
+            if len(idx):
+                g=o.vertex_groups.new(name=b)
+                for q in np.unique(np.round(w[idx],2)): g.add(idx[np.round(w[idx],2)==q].tolist(),float(max(q,.01)),'REPLACE')
+    main={'head':'head','body':'spine','armR':'uarmR','armL':'uarmL'}; sc=bpy.context.scene; rig.data.pose_position='REST'; bpy.context.view_layer.update()
+    for g in self.hair:
+        k=g['X'].shape[1]; g['obj'].data.attributes['position'].data.foreach_set('vector',g['X'].astype('f').ravel()); g['obj'].data.update_tag(); c=g['obj'].constraints.new('CHILD_OF'); c.target=rig; c.subtarget=main[g['src']]; c.inverse_matrix=(rig.matrix_world@rig.pose.bones[main[g['src']]].matrix).inverted()
+    for n,l in self.m.items():
+        for o,_ in l: o.hide_render=o.hide_viewport=n!='smile'
+    rig.data.pose_position='POSE'
+Yeti.bind=_bind
 def armature(name,n,fn):
     """A real Blender armature carrying the same animation, for anyone editing the .blend"""
     ar=bpy.data.armatures.new('yeti_rig'); o=link(bpy.data.objects.new('yeti_rig',ar)); bpy.context.view_layer.objects.active=o; bpy.ops.object.mode_set(mode='EDIT')
@@ -232,7 +249,8 @@ if __name__=='__main__':
     cam=sc.camera; cam.data.lens=env('LENS',97); T0=Vector((.02,0,env('AIMZ',1.47))); cam.rotation_euler=(T0-cam.location).to_track_quat('-Z','Y').to_euler()
     out=env('OUT','out/'+name); os.makedirs(out,exist_ok=True); fr=[int(x) for x in os.environ['FRAMES'].split(',')] if 'FRAMES' in os.environ else range(n)
     for i in range(-(2*n if loop else 24),0): y.pose(fn(i%n if loop else 0),write=False)   # let the physics settle first
-    if os.environ.get('SAVE'): armature(name,n,fn); y.pose(fn(0)); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.environ['SAVE']),compress=True); sys.exit()
+    if os.environ.get('SAVE'):
+        o=armature(name,n,fn); y.bind(o); sc.frame_start,sc.frame_end=1,n; sc.frame_set(1); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.environ['SAVE']),compress=True); sys.exit()
     for f in range(n):
         want=f in fr and not os.path.exists(f'{out}/{f:03d}.png'); y.pose(fn(f),write=want)
         if want: render(f'{out}/{f:03d}.png',bg='#9AD4FF')
