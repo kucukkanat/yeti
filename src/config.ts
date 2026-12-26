@@ -26,3 +26,6 @@ export const DEFAULT_MEDIA_SERVERS = list(import.meta.env.VITE_MEDIA_SERVERS, ['
 export const RANKED_SEARCH = list(import.meta.env.VITE_RANKED_SEARCH, ['wss://relay.vertexlab.io']);
 /** Relays that answer full-text questions (NIP-50). Without them, search covers what is on the device. */
 export const SEARCH_RELAYS = list(import.meta.env.VITE_SEARCH_RELAYS, [...RANKED_SEARCH, 'wss://search.nos.today', 'wss://relay.ditto.pub']);
+
+/** The server behind notifications (`server/`), without a slash at the end. Empty: the app does not offer them. */
+export const PUSH_SERVER = (import.meta.env.VITE_PUSH_SERVER ?? 'https://yeti-push.fly.dev').replace(/\/$/, '');

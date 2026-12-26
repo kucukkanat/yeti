@@ -1,9 +1,15 @@
 import { toast } from '../ui/Toast.tsx';
+import { nav } from './navigation.ts';
 
 /** Registers the service worker. A new version never interrupts: it starts at launch, out of sight, or when the person agrees. */
 export function registerServiceWorker() {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
   const sw = navigator.serviceWorker;
+  // A notification was tapped while the app was open.
+  sw.addEventListener('message', (e) => {
+    const m = e.data as { type?: string; path?: unknown } | null;
+    if (m?.type === 'OPEN' && typeof m.path === 'string' && m.path.startsWith('/')) nav.push(m.path);
+  });
   let waiting: ServiceWorker | null = null;
   let reloading = false;
   const restart = () => {

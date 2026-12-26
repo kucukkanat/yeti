@@ -3,11 +3,17 @@ import { client, type Account } from '@/nostr';
 import { Button, Screen, toast, toastError, useScreen } from '@/ui';
 import css from './account.module.css';
 import { Foot, HoldButton } from './parts.tsx';
+import { endPush } from './push.ts';
 
 /** Signing out deletes the key from this device, so it matters a lot whether there is another copy. */
 export function SignOutSheet({ account }: { account: Account }) {
   const { close } = useScreen();
-  const out = () => nav.popToRoot(() => void client.session.signOut(account.pubkey).then(() => toast('Signed out'), toastError));
+  const out = () =>
+    nav.popToRoot(() => {
+      // Not waited for: signing out must also work while the server does not answer.
+      void endPush(client, account.pubkey).catch(() => undefined);
+      client.session.signOut(account.pubkey).then(() => toast('Signed out'), toastError);
+    });
   if (account.kind === 'local' && !account.backedUp)
     return (
       <Screen title="Sign out" header={false}>

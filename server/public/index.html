@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Yeti push server</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/admin.css" />
+    <script type="module" src="/admin.js"></script>
+  </head>
+  <body>
+    <main id="login" hidden>
+      <form id="login-form">
+        <h1>Yeti push server</h1>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
+        <button>Sign in</button>
+      </form>
+    </main>
+
+    <div id="admin" hidden>
+      <header>
+        <h1>Yeti push server</h1>
+        <span id="status" class="tag"></span>
+        <button id="pause" type="button" class="soft"></button>
+        <button id="logout" type="button" class="soft">Sign out</button>
+      </header>
+      <main>
+        <dl id="stats"></dl>
+
+        <section>
+          <h2>Devices</h2>
+          <div class="scroll"><table>
+            <thead><tr><th>Person</th><th>Push service</th><th>Wants</th><th>Added</th><th>Last sent</th><th></th></tr></thead>
+            <tbody id="devices"></tbody>
+          </table></div>
+        </section>
+
+        <section>
+          <h2>Relays</h2>
+          <div class="scroll"><table>
+            <thead><tr><th>Address</th><th>State</th><th>People</th></tr></thead>
+            <tbody id="relays"></tbody>
+          </table></div>
+        </section>
+
+        <section>
+          <h2>Recent notifications</h2>
+          <div class="scroll"><table>
+            <thead><tr><th>When</th><th>Person</th><th>What</th><th>Result</th></tr></thead>
+            <tbody id="log"></tbody>
+          </table></div>
+        </section>
+
+        <div class="two">
+          <section>
+            <h2>Settings</h2>
+            <form id="settings">
+              <label>Who can register
+                <select name="registration">
+                  <option value="open">Everyone</option>
+                  <option value="list">Only people on the list</option>
+                  <option value="closed">Nobody new</option>
+                </select>
+              </label>
+              <label id="allowed">People on the list <small>one npub per line</small><textarea name="allowed" rows="3" spellcheck="false"></textarea></label>
+              <label>Relays read for everyone <small>one per line</small><textarea name="relays" rows="5" spellcheck="false"></textarea></label>
+              <label>Most relay connections <input name="maxRelays" type="number" min="1" max="500" required /></label>
+              <label>Most notifications per person and hour <input name="hourly" type="number" min="1" max="1000" required /></label>
+              <button>Save</button>
+            </form>
+          </section>
+
+          <section>
+            <h2>Announcement</h2>
+            <form id="broadcast">
+              <label>Title <input name="title" maxlength="80" required /></label>
+              <label>Text <textarea name="body" rows="3" maxlength="300"></textarea></label>
+              <button>Send to all devices</button>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+    <p id="toast" role="status"></p>
+  </body>
+</html>

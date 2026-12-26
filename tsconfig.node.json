@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
   "compilerOptions": { "lib": ["ES2023", "DOM"], "types": ["node"], "erasableSyntaxOnly": true, "tsBuildInfoFile": "./node_modules/.cache/node.tsbuildinfo" },
-  "include": ["vite.config.ts", "vitest.config.ts", "scripts", "tests/e2e", "tests/mock-relay", "src/config-static.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "scripts", "server", "tests/e2e", "tests/mock-relay", "src/config-static.ts"]
 }

@@ -1,6 +1,7 @@
 import { nav } from '@/app';
 import { Kind, type Account, type NostrClient } from '@/nostr';
 import { BackupPrompt } from './BackupPrompt.tsx';
+import { keepPush } from './push.ts';
 
 const DAY = 86400_000;
 export interface Reminder {
@@ -42,7 +43,9 @@ export function start({ client, pubkey }: { client: NostrClient; pubkey: string 
   });
   document.addEventListener('visibilitychange', visible);
   later();
+  const push = setTimeout(() => void keepPush(client, pubkey).catch(() => undefined), 8000);
   return () => {
+    clearTimeout(push);
     clearTimeout(timer);
     off();
     document.removeEventListener('visibilitychange', visible);

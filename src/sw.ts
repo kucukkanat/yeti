@@ -2,7 +2,7 @@
 import { setCacheNameDetails } from 'workbox-core';
 import { createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { STORAGE_PREFIX } from './config-static.ts';
+import { APP_NAME, STORAGE_PREFIX } from './config-static.ts';
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: { url: string; revision: string | null }[] };
 
@@ -45,4 +45,38 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('message', (e) => {
   if ((e.data as { type?: string } | null)?.type === 'SKIP_WAITING') void self.skipWaiting();
+});
+
+interface Push {
+  title: string;
+  body?: string;
+  /** Inside the app, without its folder. */
+  path?: string;
+  tag?: string;
+}
+self.addEventListener('push', (e) => {
+  let m: Push = { title: APP_NAME };
+  try {
+    m = { ...m, ...(e.data?.json() as Push) };
+  } catch {
+    // Browsers insist that something is shown for every push.
+  }
+  const { scope } = self.registration;
+  e.waitUntil(
+    self.registration.showNotification(m.title, { body: m.body ?? '', icon: `${scope}icon-192.png`, ...(m.tag ? { tag: m.tag } : {}), data: { path: m.path ?? '/' } }),
+  );
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const { scope } = self.registration;
+  const path = String((e.notification.data as { path?: unknown } | null)?.path ?? '/').replace(/^\/+/, '');
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then(async (all) => {
+      const open = all.find((c) => c.url.startsWith(scope));
+      if (!open) return void (await self.clients.openWindow(scope + path));
+      await open.focus();
+      // The app opens it itself: a reload would lose what is being written.
+      open.postMessage({ type: 'OPEN', path: `/${path}` });
+    }),
+  );
 });
