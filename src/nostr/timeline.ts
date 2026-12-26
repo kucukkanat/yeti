@@ -1,8 +1,9 @@
 import { createStore } from '../lib/store.ts';
 import { nowSeconds } from '../lib/time.ts';
-import type { FetchResult, NostrClient } from './client.ts';
+import type { FetchResult, Live, NostrClient } from './client.ts';
 import { isNoise } from './content.ts';
 import { byNewest, type Change } from './event-store.ts';
+import type { Replay } from './relay.ts';
 import { isReply } from './threads.ts';
 import type { Filter, NostrEvent } from './types.ts';
 import { Kind, tagValue } from './types.ts';
@@ -51,6 +52,37 @@ const LATE = 120;
 const AHEAD_ITEMS = 20;
 /** How long a reposted note may take to turn up. */
 const GIVE_UP = 9000;
+/** Page size for filling a hole, and after how many pages the rest is left for scrolling. */
+const MEND_PAGE = 100;
+const MEND_PAGES = 3;
+/** Someone just followed gets more: their notes belong between those already on screen. */
+const JOIN_PAGES = 20;
+/** Relays cap one answer at limits of their own. Fewer than this were not cut off. */
+const CUT = 20;
+
+/** A stretch of time in which notes are known to be missing. */
+interface Hole {
+  filter: Filter;
+  /** Missing at this relay only; otherwise wherever the filter leads. */
+  url?: string;
+  since: number;
+  until: number;
+  /** Once filled, the coverage of the list counts for these too. */
+  joins?: string[];
+}
+/** The stretch that is complete on disk, for whom, and for which question. */
+interface Range {
+  from: number;
+  to: number;
+  who: string[];
+  what: string;
+}
+/** Lists without authors cover everyone or nobody. */
+const EVERYONE = ['*'];
+const whoOf = (f: Filter) => f.authors ?? EVERYONE;
+const whatOf = ({ authors: _, ...rest }: Filter) => JSON.stringify(rest);
+const short = (who: string) => who.slice(0, 16);
+
 const nowish = () => nowSeconds() + AHEAD;
 
 const originalId = (e: NostrEvent) => (e.kind === Kind.Repost || e.kind === Kind.GenericRepost ? tagValue(e, 'e') : e.id);
@@ -81,11 +113,15 @@ export class Timeline {
   private until = 0;
   /** The first page of this connection is in, so what follows continues it. */
   private connected = false;
+  /** Those for whom the stretch from the frontier up to `until` is complete. Whoever is followed later joins when their notes are in. */
+  private covers = new Set<string>();
+  private holes: Hole[] = [];
+  private mending?: Promise<void>;
   private rangeTimer?: ReturnType<typeof setTimeout>;
   private started = false;
   private run = 0;
   private request = 0;
-  private closeLive?: () => void;
+  private closeLive?: Live;
   private unwatch?: () => void;
   private users = 0;
   private stopTimer?: ReturnType<typeof setTimeout>;
@@ -114,16 +150,36 @@ export class Timeline {
   /** Swap the query (for example after following someone) while keeping what is on screen. */
   update(options: TimelineOptions) {
     const same = JSON.stringify(options.filter) === JSON.stringify(this.options.filter) && options.replies === this.options.replies && options.accept === this.options.accept;
+    const { filter: before, replies, accept } = this.options;
     this.options = options;
     if (same || !this.started) return;
-    this.closeLive?.();
+    const now = new Set(whoOf(options.filter));
+    const sameQuestion = whatOf(before) === whatOf(options.filter);
+    if (sameQuestion) {
+      for (const p of this.covers) if (!now.has(p)) this.covers.delete(p);
+    } else this.covers.clear();
     this.unwatch?.();
     for (const m of [this.shown, this.held]) for (const [id, e] of m) if (!this.matches(e)) m.delete(id);
     if (!this.shown.size) {
       this.settled = false;
       this.anchor = this.frontier = Infinity;
+      this.until = this.gapAt = 0;
+      this.covers.clear();
+    } else {
+      const old = new Set(whoOf(before));
+      if (sameQuestion && options.replies === replies && options.accept === accept && this.connected && [...now].every((p) => old.has(p))) {
+        // Someone left. What is open brings everything the others write.
+        this.watch();
+        this.complete(this.until);
+        this.derive();
+        return;
+      }
     }
+    this.closeLive?.();
     void this.start();
+  }
+  private watch() {
+    this.unwatch = this.client.store.watch([this.options.filter], (c) => this.changed(c));
   }
 
   /** Everything this list holds, for deciding what may be forgotten. */
@@ -154,14 +210,17 @@ export class Timeline {
     this.started = true;
     const run = ++this.run;
     const { filter } = this.options;
-    this.unwatch = this.client.store.watch([filter], (c) => this.changed(c));
+    this.watch();
     this.unsession ??= this.client.actions.muteVersion.subscribe(() => this.derive());
     const { name } = this.options;
-    const [range] = await Promise.all([
-      this.settled || !name ? undefined : this.client.db.get<{ from: number; to: number }>(`range:${name}`),
+    const [saved] = await Promise.all([
+      this.settled || !name ? undefined : this.client.db.get<Range>(`range:${name}`),
       this.client.loadCached({ ...filter, until: nowish(), limit: Math.ceil(this.pageSize * 1.5) }),
     ]);
     if (run !== this.run) return;
+    const known = new Set(saved?.what === whatOf(filter) ? saved.who : []);
+    const covers = whoOf(filter).filter((p) => known.has(short(p)));
+    const range = covers.length ? saved : undefined;
     if (!this.settled) {
       // A single note that another part of the app happened to fetch is not a cached feed: settling on it
       // would hold back everything newer. Only what came from disk counts, unless this list was complete before.
@@ -179,6 +238,7 @@ export class Timeline {
         this.frontier = cached.at(-1)!.created_at;
         this.anchor = cached[0]!.created_at;
         this.until = range?.to ?? this.anchor;
+        this.covers = new Set(range ? covers : whoOf(filter));
         this.changed({ added: all.filter((e) => !this.shown.has(e.id)), removed: [] });
       }
       this.derive();
@@ -207,12 +267,17 @@ export class Timeline {
     this.closeLive?.();
     this.partial = undefined;
     this.connected = false;
+    // The first page looks for itself how far it reaches.
+    this.holes = [];
     const request = ++this.request;
     this.closeLive = this.client.live([{ ...this.options.filter, limit: this.pageSize }], {
       ...(this.options.hints ? { hints: this.options.hints } : {}),
       onready: (r) => {
         // Signatures of an earlier request may still have been in line when it was replaced.
         if (run === this.run && request === this.request) this.firstPage(r);
+      },
+      onagain: (url, replay) => {
+        if (run === this.run && request === this.request) this.resumed(url, replay);
       },
     });
   }
@@ -223,6 +288,91 @@ export class Timeline {
     for (const p of r.pages.values()) if (p.count >= this.pageSize) edge = Math.max(edge, p.oldest);
     return edge;
   }
+  /**
+   * A relay is back after an interruption. It was asked for what came since, but one answer has a limit:
+   * after a night without a connection most of it can lie below that.
+   */
+  private resumed(url: string, { filters, since, count, oldest }: Replay) {
+    if (!this.connected) {
+      // Nobody had answered until now, so this is the first page after all.
+      if (this.state.get().status !== 'ready') return;
+      if (this.frontier === Infinity) this.settled = false;
+      this.routing = false;
+      this.firstPage({ answered: [url], pages: new Map([[url, { count, oldest }]]), events: [] });
+      return;
+    }
+    const from = since ?? this.frontier;
+    if (count >= Math.min(CUT, this.pageSize) && oldest > from) for (const filter of filters) this.holes.push({ filter, url, since: from, until: oldest });
+    void this.mend();
+  }
+
+  /** Fills the holes, newest notes first. What does not get an answer stays on the list for the next occasion. */
+  private mend(): Promise<void> {
+    this.wanted = true;
+    return (this.mending ??= (async () => {
+      while (this.wanted) {
+        this.wanted = false;
+        await this.fill();
+      }
+      this.mending = undefined;
+    })());
+  }
+  private wanted = false;
+  private async fill() {
+    // Never at once: more than one relay may be back in the same moment.
+    await Promise.resolve();
+    const later: Hole[] = [];
+    let { request } = this;
+    for (;;) {
+      if (request !== this.request) {
+        // Opened anew: these belonged to the request before.
+        later.length = 0;
+        ({ request } = this);
+      }
+      const hole = this.holes[0];
+      if (!hole || !this.started) break;
+      const done = await this.fillOne(hole);
+      if (request !== this.request) continue;
+      this.holes = this.holes.filter((h) => h !== hole);
+      if (!done) later.push(hole);
+      else {
+        // Someone may have been unfollowed again meanwhile.
+        const wanted = new Set(whoOf(this.options.filter));
+        hole.joins?.forEach((p) => wanted.has(p) && this.covers.add(p));
+      }
+    }
+    this.holes = later;
+    if (!this.started) return;
+    if (this.whole()) this.complete(nowSeconds());
+    this.collect();
+    this.derive();
+    if (!later.length) this.state.set((x) => ({ ...x, offline: false, end: this.ended() }));
+  }
+  private async fillOne(hole: Hole): Promise<boolean> {
+    const { run, request } = this;
+    for (let i = 0; hole.until >= hole.since; i++) {
+      if (i >= (hole.joins ? JOIN_PAGES : MEND_PAGES)) {
+        // More than anyone reads in one go. From here on it is a list with a gap, and scrolling brings the rest.
+        this.gapAt = Math.max(this.gapAt, hole.until);
+        return true;
+      }
+      const filter = { ...hole.filter, since: hole.since, until: hole.until, limit: MEND_PAGE };
+      const r = await this.client.fetch([filter], hole.url ? { relays: [hole.url] } : { patience: 900, ...(this.options.hints ? { hints: this.options.hints } : {}) });
+      if (run !== this.run || request !== this.request || !r.answered.length) return false;
+      let edge = -1;
+      for (const p of r.pages.values()) if (p.count >= Math.min(CUT, this.pageSize)) edge = Math.max(edge, p.oldest);
+      if (edge < 0) break;
+      // A full page inside a single second cannot be paged by time; step over it.
+      hole.until = edge < hole.until ? edge : hole.until - 1;
+      // Also what was in the store before and does not count as news.
+      this.collect();
+      this.derive();
+    }
+    return true;
+  }
+  /** Nothing is known to be missing, and every relay is connected. */
+  private whole = () => this.connected && !this.gapAt && !this.holes.some((h) => h.url) && !!this.closeLive?.standing();
+
   private firstPage(r: FetchResult) {
     if (!this.settled && this.routing) {
       this.partial = r;
@@ -236,22 +386,38 @@ export class Timeline {
     const offline = !r.answered.length;
     if (!this.settled) {
       this.settled = true;
-      if (!offline) this.frontier = edge;
+      if (!offline) {
+        this.frontier = edge;
+        this.covers = new Set(whoOf(this.options.filter));
+      }
       // Better the few notes there are than none.
       else for (const e of this.client.store.query(this.options.filter)) if (this.accepts(e)) this.shown.set(e.id, e);
       this.trim();
       this.collect();
     } else if (!offline) {
       const newestShown = this.until || Math.max(0, ...[...this.shown.values()].map((e) => e.created_at));
+      // What is on screen was complete without them. Their part of it is fetched on its own.
+      const joins = whoOf(this.options.filter).filter((p) => !this.covers.has(p));
+      const top = edge > newestShown ? newestShown : edge;
+      if (joins.length && Number.isFinite(this.frontier) && top > this.frontier)
+        this.holes.push({ filter: this.options.filter.authors ? { ...this.options.filter, authors: joins } : this.options.filter, since: Math.max(0, this.frontier), until: top, joins });
+      else for (const p of joins) this.covers.add(p);
       if (edge > newestShown) this.gapAt = edge;
-      else this.frontier = Math.max(Math.min(this.frontier, edge || this.frontier), 0);
+      else {
+        this.gapAt = 0;
+        this.frontier = Math.max(Math.min(this.frontier, edge || this.frontier), 0);
+      }
+      this.collect();
     }
     this.connected = !offline;
-    if (!offline && !this.gapAt) this.complete(nowSeconds());
-    this.state.set((s) => ({ ...s, status: 'ready', offline, end: !offline && !this.gapAt && edge === 0 && this.frontier === 0 }));
+    if (!offline && this.whole()) this.complete(nowSeconds());
+    this.state.set((s) => ({ ...s, status: 'ready', offline, end: !offline && this.ended() }));
     this.derive();
+    if (this.holes.length) void this.mend();
     if (flooded) void this.loadMore();
   }
+
+  private ended = () => this.frontier <= 0 && !this.gapAt && !this.holes.length;
 
   /** Everything from the frontier up to this second is here. Remembered, so that the next visit can show it without a hole. */
   private complete(to: number) {
@@ -260,7 +426,8 @@ export class Timeline {
     this.rangeTimer ??= setTimeout(() => {
       this.rangeTimer = undefined;
       if (this.gapAt || !Number.isFinite(this.frontier)) return;
-      void this.client.db.set(`range:${this.options.name}`, { from: this.frontier, to: this.until });
+      const range: Range = { from: this.frontier, to: this.until, who: [...this.covers].map(short), what: whatOf(this.options.filter) };
+      void this.client.db.set(`range:${this.options.name}`, range);
     }, 1000);
   }
 
@@ -271,7 +438,7 @@ export class Timeline {
   /** Pull in stored events that are within the covered range. */
   private collect() {
     for (const e of this.client.store.query(this.options.filter))
-      if (e.created_at >= this.frontier && !this.held.has(e.id) && this.accepts(e)) this.shown.set(e.id, e);
+      if (e.created_at >= this.frontier && !this.shown.has(e.id) && !this.held.has(e.id) && this.accepts(e)) (e.created_at > this.anchor ? this.held : this.shown).set(e.id, e);
   }
 
   private changed(c: Change) {
@@ -286,7 +453,7 @@ export class Timeline {
       else if (!this.settled || e.created_at >= this.frontier) this.shown.set(e.id, e);
     }
     const newest = c.added[0] && Math.max(...c.added.map((e) => (this.client.local.has(e.id) ? 0 : e.created_at)));
-    if (newest && this.connected && !this.gapAt) this.complete(newest);
+    if (newest && this.whole()) this.complete(newest);
     this.derive();
   }
 
@@ -380,7 +547,11 @@ export class Timeline {
       this.frontier = this.gapAt;
       this.gapAt = 0;
       this.trim();
-      this.complete(nowSeconds());
+      for (const [id, e] of this.held) if (e.created_at < this.frontier) this.held.delete(id);
+      // Holes below no longer matter. Above, everyone was asked.
+      this.holes = this.holes.flatMap((h) => (h.until > this.frontier ? [Object.assign(h, { since: Math.max(h.since, this.frontier) })] : []));
+      if (!this.holes.some((h) => h.joins)) this.covers = new Set(whoOf(this.options.filter));
+      if (this.whole()) this.complete(nowSeconds());
       this.state.set((s) => ({ ...s, end: false }));
     }
     for (const [id, e] of this.held) this.shown.set(id, e);
@@ -400,7 +571,8 @@ export class Timeline {
     const run = this.run;
     this.state.set({ ...s, loadingMore: true });
     const before = s.items.length;
-    let end = false;
+    if (this.holes.length) void this.mend();
+    let end = this.frontier <= 0;
     let offline = false;
     // Pages can be all replies or all muted; keep going a few times before giving control back.
     for (let i = 0; i < 4 && !end && !offline; i++) {
@@ -416,7 +588,7 @@ export class Timeline {
       } else {
         const edge = this.covered(r);
         // A full page inside a single second cannot be paged by time; step over it.
-        this.frontier = edge >= until ? until - 1 : edge;
+        this.frontier = Math.max(0, edge >= until ? until - 1 : edge);
         end = this.frontier === 0;
         if (!this.gapAt) this.complete(this.until);
       }
@@ -424,19 +596,25 @@ export class Timeline {
       this.derive();
       if (this.state.get().items.length >= before + 5) break;
     }
-    this.state.set((x) => ({ ...x, loadingMore: false, end, offline }));
+    if (end) {
+      // Nothing older. What is missing further up is still to come, though.
+      await this.mending;
+      offline = this.holes.length > 0;
+    }
+    this.state.set((x) => ({ ...x, loadingMore: false, end: end && this.ended(), offline }));
   }
 
   /** Pull to refresh: asks again and shows whatever is new. */
   async refresh(): Promise<void> {
     const run = this.run;
-    const newest = Math.min(nowSeconds(), Math.max(0, ...[...this.shown.values(), ...this.held.values()].map((e) => e.created_at)));
+    const newest = Math.min(nowSeconds(), Math.max(0, ...[...this.shown.values(), ...this.held.values()].map((e) => (this.client.local.has(e.id) ? 0 : e.created_at))));
     const r = await this.client.fetch([{ ...this.options.filter, ...(newest ? { since: newest - LATE } : {}), until: nowish(), limit: this.pageSize }], this.options.hints ? { hints: this.options.hints } : {});
     if (run !== this.run) return;
     const edge = this.covered(r);
     if (edge > newest) this.gapAt = edge;
     // Also what was in memory already, but not due yet when it arrived.
     for (const e of this.client.store.query({ ...this.options.filter, since: Math.max(0, newest - LATE) })) if (!this.shown.has(e.id) && this.accepts(e)) this.held.set(e.id, e);
+    if (this.holes.length) void this.mend();
     this.state.set((s) => ({ ...s, offline: !r.answered.length }));
     this.showNew();
   }

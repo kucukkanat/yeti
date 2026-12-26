@@ -10,6 +10,7 @@ export interface Flight {
   /** 1 is where the lower screen has it, 0 where the upper one does. */
   write(p: number): void;
   transition(value: string): void;
+  /** Everything back in place. Safe to call again, also after another flight has taken over. */
   land(): void;
 }
 interface Place {
@@ -118,9 +119,16 @@ const inFront = (e: Element, screen: HTMLElement) => {
   return !off || off === screen || off.contains(screen);
 };
 
+/**
+ * The one flight there is. What stands aside for it is hidden, so a second one over the same words would remember
+ * "hidden" as how they belong and leave them that way. The first lands before anything is measured.
+ */
+let flying: Flight | null = null;
+
 export function takeOff(upper: HTMLElement, lower: HTMLElement, opening: boolean): Flight | null {
   const hero = upper.querySelector<HTMLElement>('[data-hero]');
   if (!hero) return null;
+  flying?.land();
   const shared: [Place, Place][] = [];
   const texts: [Word[], Word[]][] = [];
   const hide: HTMLElement[] = [];
@@ -201,15 +209,18 @@ export function takeOff(upper: HTMLElement, lower: HTMLElement, opening: boolean
       fly(write(b, box), a, b, 'upper', differs);
     });
   }
+  upper.after(box);
   const before = hide.map((el) => el.style.visibility);
   for (const el of hide) el.style.visibility = 'hidden';
-  upper.after(box);
-  return {
+  const flight: Flight = {
     write: (p) => parts.forEach((x) => x.put(p)),
     transition: (v) => parts.forEach(({ el }) => (el.style.transition = v && `transform ${v}, opacity ${v}`)),
     land() {
+      if (flying !== flight) return;
+      flying = null;
       box.remove();
       hide.forEach((el, i) => (el.style.visibility = before[i]!));
     },
   };
+  return (flying = flight);
 }

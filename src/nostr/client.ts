@@ -3,7 +3,7 @@ import { Database } from './db.ts';
 import { EventStore, idKey, refKey, replaceKey } from './event-store.ts';
 import { Pool } from './pool.ts';
 import { PublishQueue } from './publish-queue.ts';
-import type { RelayOptions } from './relay.ts';
+import type { RelayOptions, Replay } from './relay.ts';
 import { Router } from './routing.ts';
 import { Session } from './session.ts';
 import { Timeline, type TimelineOptions } from './timeline.ts';
@@ -31,6 +31,12 @@ export interface FetchOptions {
   hints?: string[];
   /** Once half of the relays have answered, wait only this much longer for the others, in ms. */
   patience?: number;
+}
+/** Call it to close. */
+export interface Live {
+  (): void;
+  /** No relay that has answered is cut off right now. */
+  standing(): boolean;
 }
 export interface FetchResult {
   /** Relays that really answered, as opposed to timing out. */
@@ -120,7 +126,7 @@ export class NostrClient {
     this.pool = new Pool({
       ...config.relayOptions,
       allowLocal: config.allowLocal,
-      auth: async (_url, t) => (this.session.account ? (await this.session.signer()).signEvent(t) : null),
+      auth: async (url, t) => (this.session.account && this.trusts(url) ? (await this.session.signer()).signEvent(t) : null),
       // Something the previous account wrote can still be on its way after a switch.
       mayAuth: (e) => e.kind === Kind.GiftWrap || e.pubkey === this.session.pubkey,
       hideSender: (e) => e.kind === Kind.GiftWrap && tagValue(e, 'p') !== this.session.pubkey,
@@ -159,6 +165,17 @@ export class NostrClient {
     this.profiles = new Batch((k) => this.loadPeople(k), 150);
     this.events = new Batch((k) => this.loadEvents(k), 60);
     this.stats = new Batch((k) => this.loadStats(k), 40, 60);
+  }
+
+  /**
+   * Signing in tells a relay who is there. Addresses from other people's notes and lists must not get to know that,
+   * so it is only done where the person reads, writes or gets their messages, and at the relays of the app itself.
+   */
+  private trusts(url: string): boolean {
+    const { router, session } = this;
+    const list = session.pubkey ? router.list(session.pubkey) : null;
+    const chosen = [...router.defaults, ...router.indexers, ...(list?.read ?? []), ...(list?.write ?? []), ...((session.pubkey && router.dmInbox(session.pubkey)) || [])];
+    return chosen.includes(url);
   }
 
   /** Paints from disk first; resolves when cached data is in memory. Network work starts after. */
@@ -277,7 +294,7 @@ export class NostrClient {
           if (over) return;
           const p = pages.get(url) ?? { count: 0, oldest: Infinity };
           pages.set(url, { count: p.count + 1, oldest: Math.min(p.oldest, e.created_at) });
-          jobs.push(this.ingest(e, url).then((ok) => ok && events.push({ event: e, url })));
+          jobs.push(this.ingest(e, url).then((ok) => ok && events.push({ event: this.store.get(e.id) ?? e, url })));
         },
         oneose: (url, ok) => {
           if (ok && !over) answered.push(url);
@@ -288,8 +305,11 @@ export class NostrClient {
     });
   }
 
-  /** Keeps filters open. `onready` fires after the stored events of every relay are in. */
-  live(filters: Filter[], opts: FetchOptions & { onready?: (r: FetchResult) => void } = {}): () => void {
+  /**
+   * Keeps filters open. `onready` fires after the stored events of every relay are in, `onagain` as soon as one has
+   * answered again after a reconnect, or for the first time after that. Its events may still be waiting for their check.
+   */
+  live(filters: Filter[], opts: FetchOptions & { onready?: (r: FetchResult) => void; onagain?: (url: string, replay: Replay) => void } = {}): Live {
     const jobs: Promise<unknown>[] = [];
     const answered: string[] = [];
     const pages: FetchResult['pages'] = new Map();
@@ -301,10 +321,14 @@ export class NostrClient {
         if (ready) return;
         const p = pages.get(url) ?? { count: 0, oldest: Infinity };
         pages.set(url, { count: p.count + 1, oldest: Math.min(p.oldest, e.created_at) });
-        jobs.push(job.then((ok) => ok && events.push({ event: e, url })));
+        jobs.push(job.then((ok) => ok && events.push({ event: this.store.get(e.id) ?? e, url })));
       },
       oneose: (url, ok) => {
         if (ok) answered.push(url);
+      },
+      onagain: (url, replay) => {
+        if (!answered.includes(url)) answered.push(url);
+        opts.onagain?.(url, replay);
       },
       ondone: () => {
         ready = true;
@@ -314,7 +338,7 @@ export class NostrClient {
         });
       },
     });
-    return () => sub.close();
+    return Object.assign(() => sub.close(), { standing: () => sub.standing(answered) });
   }
   private requests(filters: Filter[], opts: FetchOptions) {
     return opts.relays ? opts.relays.map((url) => ({ url, filters })) : this.router.requests(filters, opts.hints);

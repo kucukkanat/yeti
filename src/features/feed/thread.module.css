@@ -56,6 +56,9 @@
   font-size: var(--meta-size);
   font-weight: var(--meta-weight);
   color: var(--muted);
+  /* Room for a finger, without moving anything. */
+  padding: 4px 6px;
+  margin: -4px -6px;
 }
 .media {
   margin-top: 10px;

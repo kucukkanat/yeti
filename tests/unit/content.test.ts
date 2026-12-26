@@ -129,3 +129,40 @@ describe('parseProfile', () => {
     expect(p.picture).toBeUndefined();
   });
 });
+
+describe('hostile text', () => {
+  const N = 39000;
+  const fill = (unit: string, head = '', tail = '') => head + unit.repeat(Math.floor(N / unit.length)) + tail;
+  it.each([
+    ['closing brackets', fill(')', 'https://a.b/')],
+    ['mixed brackets', fill('()', 'https://a.b/', fill(')').slice(0, 900))],
+    ['punctuation', fill('.', 'https://a.b/')],
+    ['open pictures', fill('![')],
+    ['open links', fill('[a')],
+    ['half links', fill('[a](https://a.b/x')],
+    ['half pictures', fill('![a](https://a.b/x')],
+    ['one endless link', fill('x', '[a](https://a.b/')],
+    ['many links', fill('https://a.b/c ')],
+    ['hashtags', fill('#a ')],
+    ['joined hashtags', fill('#a')],
+    ['colons', fill(':a')],
+    ['almost emoji codes', fill('a', ':')],
+    ['blank lines', fill('\n', 'a', 'b')],
+    ['spaces', fill(' ', 'a', 'b')],
+    ['spaces and lines', fill(' \n', 'a', 'b')],
+    ['tabs before lines', fill('\t ', 'a', '\nb')],
+    ['nostr ids', fill('npub1' + 'q'.repeat(58) + ' ')],
+    ['one endless id', fill('q', 'npub1')],
+    ['emoji', fill('\u{1F44D}\u{1F3FD}')],
+    ['joiners', fill('\u200d')],
+    ['one word', fill('a')],
+    ['codes', fill('ab12', 'lnbc')],
+    ['old mentions', fill('#[0]')],
+    ['quotes and marks', fill('*_`~>')],
+    ['braces', fill('{"a":')],
+  ])('%s are read quickly', (_name, content) => {
+    const t = performance.now();
+    parseContent({ content, tags: [['imeta', 'url https://a.b/c']] });
+    expect(performance.now() - t).toBeLessThan(400);
+  });
+});

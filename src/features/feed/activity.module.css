@@ -37,7 +37,7 @@
   color: var(--fg);
 }
 .words[data-quiet] {
-  -webkit-line-clamp: 1;
+  -webkit-line-clamp: 2;
   color: var(--muted);
 }
 :global([data-mode='perched']) .words {

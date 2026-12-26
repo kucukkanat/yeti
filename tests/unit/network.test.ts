@@ -1,6 +1,9 @@
+import type { AddressInfo } from 'node:net';
+import { WebSocketServer } from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { NostrClient } from '@/nostr/client';
 import { Pool } from '@/nostr/pool';
+import { Relay } from '@/nostr/relay';
 import type { NostrEvent } from '@/nostr/types';
 import type { MockRelay } from '../mock-relay/relay';
 import { makeClient, relay, someone, until, sleep } from './helpers';
@@ -67,6 +70,60 @@ describe('Pool', () => {
     pool.subscribe([{ url: 'ws://localhost:1', filters: [{}] }], { onevent: () => undefined });
     await until(() => pool.health('ws://localhost:1') < -3);
     expect(pool.bad.size).toBe(0);
+  });
+
+  it('backs off from a relay that lets us in and hangs up', async () => {
+    const wss = new WebSocketServer({ port: 0 });
+    let n = 0;
+    wss.on('connection', (s) => {
+      n++;
+      setTimeout(() => s.close(), 5);
+    });
+    const verdicts: boolean[] = [];
+    const flapping = track(new Relay(`ws://localhost:${(wss.address() as AddressInfo).port}`, { baseDelay: 5, onverdict: (v) => verdicts.push(v) }), (x) => x.destroy());
+    cleanup.push(() => wss.close());
+    const answers: boolean[] = [];
+    flapping.subscribe([{ kinds: [1] }], { onevent: () => undefined, oneose: (ok) => answers.push(ok) });
+    await sleep(1500);
+    expect(n).toBeLessThan(7);
+    expect(flapping.failures).toBe(n);
+    expect(verdicts).toContain(false);
+    expect(verdicts).not.toContain(true);
+    // Nobody waits for it.
+    expect(answers).toEqual([false]);
+  });
+  it('does not hold a lost connection against a relay that worked', async () => {
+    const r = await aRelay();
+    const verdicts: boolean[] = [];
+    const x = track(new Relay(r.url, { baseDelay: 10, onverdict: (v) => verdicts.push(v) }), (y) => y.destroy());
+    x.subscribe([{ kinds: [1] }], { onevent: () => undefined, oneose: () => undefined });
+    await until(() => verdicts.length === 1);
+    r.dropConnections();
+    await until(() => verdicts.length === 2);
+    x.refresh();
+    await until(() => verdicts.length === 3);
+    expect(x.failures).toBe(0);
+    expect(verdicts).toEqual([true, true, true]);
+  });
+
+  it('tells only chosen relays who is there', async () => {
+    const main = await aRelay();
+    const [evil, own] = [await aRelay({ requireAuth: true }), await aRelay({ requireAuth: true })];
+    const c = aClient([main.url]);
+    const me = await c.session.createAccount();
+    const wanted = someone().sign(1, 'members only');
+    evil.add(wanted);
+    // As from a quote that names a relay of its writer's choice.
+    c.needEvent(wanted.id, [evil.url]);
+    await until(() => evil.requests.length > 0);
+    await until(() => c.pool.health(evil.url) < 0);
+    expect((await c.pool.publish(evil.url, await (await c.session.signer()).signEvent({ kind: 1, created_at: 1, tags: [], content: 'x' }))).ok).toBe(false);
+    expect(evil.authenticated).toEqual([]);
+    await c.actions.changeRelay(own.url, { read: true, write: true });
+    own.add(wanted);
+    await c.fetch([{ ids: [wanted.id] }], { relays: [own.url] });
+    expect(own.authenticated).toEqual([me]);
+    expect(c.store.has(wanted.id)).toBe(true);
   });
 
   it('gives up unused connections when there are too many', async () => {
@@ -217,4 +274,15 @@ describe('PublishQueue', () => {
     expect(failed).toEqual(['blocked: not here']);
     expect(r.received).toHaveLength(1);
   });
+});
+
+it('a forged copy of a known note never leaves the client', async () => {
+  const r = await relay();
+  const c = makeClient([r.url]);
+  const e = someone().sign(1, 'real');
+  r.add(e);
+  await c.fetch([{ ids: [e.id] }]);
+  r.events.set(e.id, { ...e, content: 'forged' });
+  const again = await c.fetch([{ ids: [e.id] }]);
+  expect(again.events[0]?.event.content).toBe('real');
 });

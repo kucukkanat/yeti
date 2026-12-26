@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { links, nav, Redirect, useRoute } from '@/app';
 import { client, parseContent, parseEntity, useMe, isHex64, useEvent, useProfile, useThread, type NostrEvent } from '@/nostr';
 import { longTime } from '@/lib/time';
@@ -26,6 +26,8 @@ export default function ThreadScreen() {
 
 /** Long conversations open in parts, so the screen slides in without a hitch. */
 const PART = 40;
+/** More than fit on a screen. The rest of the first part follows once the screen has arrived. */
+const FIRST = 8;
 
 function Conversation({ id, hints, author, replying }: { id: string; hints: string[]; author?: string; replying: boolean }) {
   const { focus, ancestors, replies, status } = useThread(id, hints, author);
@@ -33,7 +35,11 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
   const mode = useFeedMode();
   const [text, setText] = useState('');
   const [target, setTarget] = useState<NostrEvent>();
-  const [limit, setLimit] = useState(PART);
+  const [limit, setLimit] = useState(FIRST);
+  useEffect(() => {
+    const t = setTimeout(() => startTransition(() => setLimit((n) => Math.max(n, PART))), 480);
+    return () => clearTimeout(t);
+  }, []);
   const body = useRef<HTMLDivElement>(null);
   const focusRef = useRef<HTMLElement>(null);
   const foot = useRef<HTMLDivElement>(null);
@@ -258,7 +264,7 @@ function Conversation({ id, hints, author, replying }: { id: string; hints: stri
             {replies.slice(0, limit).map((r) => (
               <ReplyItem key={r.event.id} note={r.event} depth={r.depth} chosen={target?.id === r.event.id} onReply={choose} />
             ))}
-            {replies.length > limit && (
+            {limit >= PART && replies.length > limit && (
               <Button look="soft" className={css['moreReplies']} onClick={() => setLimit((n) => n + PART)}>
                 Show {Math.min(PART, replies.length - limit)} more replies
               </Button>

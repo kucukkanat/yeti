@@ -141,17 +141,26 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
     const slide = new Slide(node, sheet ? 'y' : 'x', () => (sheet ? null : latest.current.below()), () => scrim.current);
     latest.current.register(slide);
     let from = 0;
+    /** A touch stopped it on its way. Whatever the touch turns out to be, it has to go on from there. */
+    let caught = false;
     const size = () => (sheet ? node.offsetHeight : node.offsetWidth);
-    const free = () => latest.current.top && !latest.current.entry.exiting;
+    const leaving = () => !!latest.current.entry.exiting;
+    const free = () => latest.current.top && !leaving();
     const handlers = {
       onhold: () => {
-        from = slide.running ? slide.hold() : 0;
+        caught = slide.running;
+        from = caught ? slide.hold() : 0;
       },
       onstart: () => {
         from = Math.max(0, slide.hold());
       },
-      onmove: (d: number) => slide.set(Math.max(0, from + d)),
+      // Closed by something else while the finger is down: it is on its way out, and only that may finish it.
+      onmove: (d: number) => {
+        if (!leaving()) slide.set(Math.max(0, from + d));
+      },
       onend: (d: number, v: number) => {
+        caught = false;
+        if (leaving()) return;
         const at = Math.max(0, from + d);
         // Let go fast: follow the finger. Let go slowly: whichever side is nearer.
         const leave = v > 0.45 || (v > -0.25 && at > size() * 0.4);
@@ -159,7 +168,9 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
         else slide.open(Math.max(0, -v));
       },
       onrelease: () => {
-        if (from > 0) slide.resume();
+        // Also at 0: it may have arrived and still have to clean up.
+        if (caught && !leaving()) slide.resume();
+        caught = false;
         from = 0;
       },
     };
@@ -173,7 +184,10 @@ function Layer(p: { entry: Rendered; top: boolean; onPop(velocity: number): void
       const mine = (e: PointerEvent) => (slide.running ? !latest.current.entry.exiting : node.contains(e.target as Node));
       off.push(attachDrag(node.parentElement!, { axis: 'x', direction: 1 }, { ...handlers, canStart: (e) => free() && mine(e) && !scrollsSideways(e.target, node) }));
     }
-    return () => off.forEach((f) => f());
+    return () => {
+      off.forEach((f) => f());
+      slide.dispose();
+    };
   }, [sheet]);
 
   // Keyboard and screen reader focus follows the screen in, and returns to where it came from as it leaves.

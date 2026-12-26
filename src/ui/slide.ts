@@ -49,7 +49,12 @@ export class Slide {
   }
   private lift(opening = false) {
     const below = this.axis === 'x' && !this.flight && !reducedMotion() ? this.below() : null;
-    if (below) this.flight = takeOff(this.el, below, opening);
+    if (!below) return;
+    try {
+      this.flight = takeOff(this.el, below, opening);
+    } catch {
+      // Decoration. The screen itself still has to move.
+    }
   }
   private land() {
     this.flight?.land();
@@ -154,7 +159,8 @@ export class Slide {
     this.show();
     this.lift();
     const from = this.read();
-    const ms = reducedMotion() ? 0 : durationFor(Math.abs(to - from), velocity);
+    // Already there, for example when caught in its last moment: nothing to wait for.
+    const ms = reducedMotion() || Math.abs(to - from) < 0.5 ? 0 : durationFor(Math.abs(to - from), velocity);
     // Flush styles so a layer that was just placed off-screen animates from there.
     void this.el.offsetWidth;
     this.transition(ms ? `${ms}ms ${CURVE}` : '');

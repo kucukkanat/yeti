@@ -42,8 +42,8 @@ const IMAGE = /\.(jpe?g|png|gif|webp|avif|svg)$/i;
 const VIDEO = /\.(mp4|webm|mov|m4v)$/i;
 const SPLIT = /(https?:\/\/[^\s<>"]+|(?:nostr:)?(?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{20,}|#[\p{L}\p{N}_]+|#\[\d{1,3}\]|:[\w-]{1,40}:)/giu;
 /** Pictures written as Markdown: only the address counts. Named links keep their name. */
-const MD_IMAGE = /!\[[^\]\n]*\]\((https?:\/\/[^\s()]+)\)/g;
-const MD_LINK = /\[([^\]\n]{1,120})\]\((https?:\/\/[^\s()]+)\)/g;
+const MD_IMAGE = /!\[[^\]\n]{0,300}\]\((https?:\/\/[^\s()]{1,2000})\)/g;
+const MD_LINK = /\[([^\]\n]{1,120})\]\((https?:\/\/[^\s()]{1,2000})\)/g;
 /** Invoices, tokens, keys and encoded data: nobody reads them, and they push everything else off the screen. */
 const BLOB = /[A-Za-z0-9+/=_-]{72,}/g;
 const EMOJI_ONLY = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
@@ -78,13 +78,16 @@ function imeta(e: Pick<NostrEvent, 'tags'>): Map<string, Omit<Media, 'kind'>> {
 
 /** Trailing punctuation belongs to the sentence, not the link. Balanced closing brackets stay. */
 function trimUrl(raw: string): string {
-  let u = raw;
-  for (;;) {
-    const last = u.at(-1) ?? '';
-    if (/[.,;:!?'"»”’]/.test(last)) u = u.slice(0, -1);
-    else if (last === ')' && u.split('(').length < u.split(')').length) u = u.slice(0, -1);
-    else return u;
+  // Counted once: strangers write these, and a note of nothing but brackets must not hold up the app.
+  let spare = 0;
+  for (const c of raw) spare += c === ')' ? 1 : c === '(' ? -1 : 0;
+  let end = raw.length;
+  for (; end; end--) {
+    const last = raw[end - 1]!;
+    if (last === ')' && spare > 0) spare--;
+    else if (!/[.,;:!?'"»”’]/.test(last)) break;
   }
+  return raw.slice(0, end);
 }
 
 function warningOf(e: Pick<NostrEvent, 'tags'>): string | undefined {

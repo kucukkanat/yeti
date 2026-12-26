@@ -87,6 +87,9 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     let shown = -1;
     let raf = 0;
     let asked = 0;
+    /** The clip on its way, and the one that could not be had. */
+    let pending: Clip | undefined;
+    let failed: Clip | undefined;
     let rest = 0;
     let nod = 0;
     const own = clip;
@@ -116,9 +119,12 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     const start = (wanted: Clip) => {
       const next = has(wanted);
       const mine = ++asked;
+      pending = next;
+      failed = undefined;
       void sheet(next).then(
         (i) => {
           if (gone || mine !== asked) return;
+          pending = undefined;
           take(i);
           if (img && shown >= 0) {
             give(before?.img);
@@ -130,8 +136,18 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
           shown = -1;
           wake();
         },
-        () => {},
+        () => {
+          if (mine !== asked) return;
+          pending = undefined;
+          failed = next;
+        },
       );
+    };
+    /** Asks once. A clip that cannot be had is left alone until there is a reason to think it can. */
+    const want = (c: Clip) => {
+      if (pending || failed === c) return false;
+      start(c);
+      return true;
     };
     const tick = (now: number) => {
       raf = 0;
@@ -139,9 +155,9 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       if (!img) return;
       const p = pull?.current;
       if (p !== undefined && CLIPS.pull) {
-        if (clip !== 'pull') { if (!waiting) { waiting = true; start('pull'); } }
-        else { waiting = false; draw(Math.round(Math.min(1, Math.max(0, p)) * (info('pull').frames - 1)), now); }
-      } else if (clip === 'pull') { if (!waiting) { waiting = true; start('idle'); } }
+        if (clip !== 'pull') { want('pull'); if (failed === 'pull') return; }
+        else { draw(Math.round(Math.min(1, Math.max(0, p)) * (info('pull').frames - 1)), now); }
+      } else if (clip === 'pull') return void want('idle');
       else {
         const { frames, loop } = info(clip);
         const f = Math.floor(((now - began) / 1000) * FRAME.fps);
@@ -156,34 +172,45 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
           }
         } else if (loop) draw(f % frames, now);
         else if (f < frames) draw(f, now);
-        else if (!waiting) {
-          waiting = true;
-          start('idle');
-          clearTimeout(nod);
-          if (info(own).loop && own !== 'idle') nod = window.setTimeout(() => start(own), NOD);
+        else {
+          // Over, and he stands still. The next clip wakes him when it is here; until then there is nothing to draw.
+          if (want('idle') && info(own).loop && own !== 'idle') {
+            clearTimeout(nod);
+            nod = window.setTimeout(() => start(own), NOD);
+          }
+          return;
         }
       }
-      if (clip === 'idle' || clip === 'sleep') waiting = false;
       wake();
     };
-    let waiting = false;
     const wake = () => { if (!raf && seen && !gone && !document.hidden) raf = requestAnimationFrame(tick); };
-    play.current = (c) => { waiting = false; clearTimeout(nod); start(c); };
+    /** In view again, or connected again: what failed may work now. */
+    const again = () => {
+      if (failed && seen && !document.hidden) {
+        failed = undefined;
+        if (!img) start(own);
+      }
+      wake();
+    };
+    play.current = (c) => { clearTimeout(nod); start(c); };
     // The sheets are large, so nothing is fetched before he comes into view. In the feed he waits above the first note.
     let idle = 0;
     const io = new IntersectionObserver(([e]) => {
       // Touching the edge from outside counts as intersecting, hence the ratio.
+      const was = seen;
       seen = (e?.intersectionRatio ?? 0) > 0;
       if (seen && !idle) {
         if (!img) start(pull?.current !== undefined ? has('pull') : clip);
         // Ready for the next moment, once the current one is on screen.
         idle = window.setTimeout(() => { void sheet('idle').catch(() => {}); }, 400);
       }
-      wake();
+      if (seen && !was) again();
+      else wake();
     }, { threshold: [0, 0.02] });
     io.observe(el);
-    document.addEventListener('visibilitychange', wake);
-    return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', wake); };
+    document.addEventListener('visibilitychange', again);
+    addEventListener('online', again);
+    return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', again); removeEventListener('online', again); };
   }, [pose, pull]);
 
   const last = useRef(react?.n);

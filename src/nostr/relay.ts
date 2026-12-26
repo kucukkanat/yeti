@@ -14,12 +14,22 @@ export interface RelaySub {
   /** The relay has sent everything it had and is still sending what is new. */
   standing(): boolean;
 }
+/** What a relay sent when it was asked again. */
+export interface Replay {
+  /** The question, without the time below. */
+  filters: Filter[];
+  /** Asked only for what came since. Undefined when everything was asked for. */
+  since?: number;
+  count: number;
+  /** Time of the oldest event among them. There may be more below it: relays cap one answer. */
+  oldest: number;
+}
 interface SubState {
   filters: Filter[];
   onevent(e: NostrEvent): void;
   oneose(answered: boolean): void;
   /** The relay finished answering again: after a reconnect, or later than we were willing to wait. */
-  onagain?(): void;
+  onagain?(replay: Replay): void;
   /** The caller has been told that the stored events are in, or that they will not come. */
   eosed: boolean;
   /** The relay really said so, at least once. */
@@ -28,6 +38,8 @@ interface SubState {
   standing: boolean;
   sent: boolean;
   newest: number;
+  /** The answer to the request that is open now. */
+  answer: Omit<Replay, 'filters'>;
   timer?: ReturnType<typeof setTimeout>;
   /** Times the relay closed this in a row, and when it was last asked. */
   closes: number;
@@ -55,6 +67,10 @@ export interface RelayOptions {
 }
 
 const MAX_SUBS = 18;
+/** A connection that lasts this long is a good one, even if nothing came over it. */
+const STEADY = 30000;
+/** One that ends sooner than this was not worth opening. */
+const BRIEF = 10000;
 /** Reasons that will not change by asking again. */
 const REFUSED = /^(blocked|restricted|unsupported|invalid|pow|mute)/;
 /** Envelopes carry a time up to two days in the past, and may have waited on a phone for days before that. */
@@ -72,7 +88,14 @@ export class Relay {
   refused = false;
   /** Since when nobody uses this connection, or 0. */
   idleSince = 0;
+  /** It has been of use in this session, so it exists and lets us in. */
   private everOpen = false;
+  /** The connection that is open now has been of use. */
+  private proven = false;
+  private openedAt = 0;
+  /** Connections in a row that ended a moment after they began. */
+  private short = 0;
+  private provenTimer?: ReturnType<typeof setTimeout>;
   private ws?: WebSocket;
   private subs = new Map<string, SubState>();
   private waitingSubs: string[] = [];
@@ -90,9 +113,9 @@ export class Relay {
     private readonly opts: RelayOptions = {},
   ) {}
 
-  subscribe(filters: Filter[], handlers: { onevent(e: NostrEvent): void; oneose(answered: boolean): void; onagain?(): void }): RelaySub {
+  subscribe(filters: Filter[], handlers: { onevent(e: NostrEvent): void; oneose(answered: boolean): void; onagain?(replay: Replay): void }): RelaySub {
     const id = `s${++this.n}`;
-    const s: SubState = { filters, ...handlers, eosed: false, complete: false, standing: false, sent: false, newest: 0, closes: 0, sentAt: 0 };
+    const s: SubState = { filters, ...handlers, eosed: false, complete: false, standing: false, sent: false, newest: 0, answer: { count: 0, oldest: Infinity }, closes: 0, sentAt: 0 };
     this.subs.set(id, s);
     // A silent relay must not hold up a screen.
     s.timer = setTimeout(() => this.eose(s, false), this.opts.eoseMs ?? 6000);
@@ -176,7 +199,7 @@ export class Relay {
 
   destroy() {
     this.closed = true;
-    for (const t of [this.reconnectTimer, this.idleTimer, this.connectTimer]) clearTimeout(t);
+    for (const t of [this.reconnectTimer, this.idleTimer, this.connectTimer, this.provenTimer]) clearTimeout(t);
     for (const s of this.subs.values()) {
       clearTimeout(s.timer);
       clearTimeout(s.reopen);
@@ -210,7 +233,9 @@ export class Relay {
     // On reconnect only ask for what was missed, with a little overlap for late arrivals.
     // "After the newest" would skip private messages: their time is not when they arrived.
     const overlap = (f: Filter) => (!f.kinds || f.kinds.includes(1059) ? WRAP_OVERLAP : 60);
-    const filters = s.complete && s.newest ? s.filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, s.newest - overlap(f)) })) : s.filters;
+    const since = s.complete && s.newest ? s.newest : undefined;
+    s.answer = { count: 0, oldest: Infinity, ...(since === undefined ? {} : { since: since - Math.max(...s.filters.map(overlap)) }) };
+    const filters = since ? s.filters.map((f) => ({ ...f, since: Math.max(f.since ?? 0, since - overlap(f)) })) : s.filters;
     this.send(['REQ', id, ...filters]);
   }
   private drain() {
@@ -235,8 +260,9 @@ export class Relay {
     ws.onopen = () => {
       if (ws !== this.ws) return;
       clearTimeout(this.connectTimer);
-      this.failures = 0;
-      this.everOpen = true;
+      // Letting us in is not yet an answer: some hang up at once, every time.
+      this.openedAt = Date.now();
+      this.provenTimer = setTimeout(() => this.prove(), STEADY);
       this.setStatus('open');
       this.waitingSubs = [];
       for (const [id, s] of this.subs) this.request(id, s);
@@ -251,9 +277,19 @@ export class Relay {
     ws.onerror = () => undefined;
   }
 
+  private prove() {
+    if (this.proven) return;
+    clearTimeout(this.provenTimer);
+    this.proven = this.everOpen = true;
+    this.failures = 0;
+  }
+
   private dropped(onPurpose = false) {
     clearTimeout(this.connectTimer);
-    const wasOpen = onPurpose || this.status === 'open';
+    clearTimeout(this.provenTimer);
+    const fine = onPurpose || (this.status === 'open' && this.proven);
+    if (!onPurpose) this.short = fine && Date.now() - this.openedAt < BRIEF ? this.short + 1 : 0;
+    this.proven = false;
     this.ws = undefined;
     this.challenge = undefined;
     this.authing = undefined;
@@ -267,9 +303,10 @@ export class Relay {
       else p.authed = false;
     }
     if (this.closed) return;
-    if (!wasOpen) {
+    if (!fine) {
       this.failures++;
-      if (this.failures > 1) this.opts.onverdict?.(false);
+      // One that worked today is more likely out of reach for a while, as after a night in a pocket.
+      if (this.failures > (this.everOpen ? 3 : 1)) this.opts.onverdict?.(false);
       // Unreachable: let screens carry on with what the other relays return.
       for (const s of this.subs.values()) this.eose(s, false);
     }
@@ -288,7 +325,7 @@ export class Relay {
 
   /** A relay that has never let us in is asked ever more rarely: each attempt costs battery and a line in the browser's log. */
   private backoff(base: number) {
-    const n = Math.max(0, this.failures - 1);
+    const n = Math.max(0, this.failures - 1, Math.min(6, this.short - 1));
     return this.everOpen ? Math.min(this.opts.maxDelay ?? 60000, base * 2 ** n) : Math.min(this.opts.maxDelay ?? 600000, base * 2 * 4 ** n);
   }
 
@@ -304,7 +341,7 @@ export class Relay {
         clearTimeout(this.reconnectTimer);
         this.setStatus('idle');
       }
-      this.ws?.close();
+      if (!this.release()) this.ws?.close();
     }, this.opts.idleMs ?? 30000);
   }
 
@@ -331,6 +368,9 @@ export class Relay {
       case 'EVENT': {
         const s = this.subs.get(String(a));
         if (!s || !isEventShape(b)) return;
+        this.prove();
+        s.answer.count++;
+        s.answer.oldest = Math.min(s.answer.oldest, b.created_at);
         // A relay cannot push the replay window into the future.
         if (b.created_at > s.newest && b.created_at < Date.now() / 1000 + 60) s.newest = b.created_at;
         s.onevent(b);
@@ -339,14 +379,16 @@ export class Relay {
       case 'EOSE': {
         const s = this.subs.get(String(a));
         if (!s) return;
+        this.prove();
         s.complete = s.standing = true;
         this.opts.onverdict?.(true);
         this.refused = false;
-        if (s.eosed) s.onagain?.();
+        if (s.eosed) s.onagain?.({ filters: s.filters, ...s.answer });
         else this.eose(s, true);
         return;
       }
       case 'OK': {
+        this.prove();
         const p = this.pending.get(String(a));
         if (!p) return;
         const message = typeof c === 'string' ? c : '';

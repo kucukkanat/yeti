@@ -86,8 +86,15 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.when a {
+  display: inline-block;
+  padding: 3px 6px;
+  margin: -3px -6px;
+}
 .when {
   display: block;
+  padding: 3px 6px;
+  margin: -3px -6px;
   font-size: 16px;
   color: var(--muted);
   overflow: hidden;

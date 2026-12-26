@@ -1,6 +1,6 @@
 import { matchFilters } from 'nostr-tools/filter';
 import { createStore } from '../lib/store.ts';
-import { Relay, type PublishResult, type RelayOptions, type RelayStatus, type RelaySub } from './relay.ts';
+import { Relay, type PublishResult, type RelayOptions, type RelayStatus, type RelaySub, type Replay } from './relay.ts';
 import { normalizeRelayUrl } from './relay-url.ts';
 import type { Filter, NostrEvent } from './types.ts';
 
@@ -126,7 +126,7 @@ export class Pool {
    */
   subscribe(
     requests: RelayRequest[],
-    h: { onevent(e: NostrEvent, url: string): void; oneose?(url: string, answered: boolean): void; onagain?(url: string): void; ondone?(): void },
+    h: { onevent(e: NostrEvent, url: string): void; oneose?(url: string, answered: boolean): void; onagain?(url: string, replay: Replay): void; ondone?(): void },
   ): PoolSub {
     let left = 0;
     const subs: { url: string; sub: RelaySub }[] = [];
@@ -148,7 +148,7 @@ export class Pool {
             h.oneose?.(relay.url, answered);
             if (--left === 0) h.ondone?.();
           },
-          onagain: () => h.onagain?.(relay.url),
+          onagain: (replay) => h.onagain?.(relay.url, replay),
         }),
       });
     }
