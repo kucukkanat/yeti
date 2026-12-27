@@ -38,19 +38,22 @@ export function registerServiceWorker() {
     const reg = await sw.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL });
     // The very first one takes over nothing, so there is nothing to restart for.
     if (reg.waiting && sw.controller) ready(reg.waiting);
-    reg.addEventListener('updatefound', () => {
-      const next = reg.installing;
+    const watch = (next: ServiceWorker | null) =>
       next?.addEventListener('statechange', () => {
         if (next.state === 'installed' && sw.controller) ready(next);
       });
-    });
+    watch(reg.installing);
+    reg.addEventListener('updatefound', () => watch(reg.installing));
+    // Registering again does not look for a new version, and browsers take their time with it.
+    const look = () => void reg.update().catch(() => undefined);
+    if (sw.controller) look();
     // An installed app can stay open for days.
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') void reg.update().catch(() => undefined);
+      if (document.visibilityState === 'visible') look();
     });
   };
-  // After everything the first screen needs.
+  // At once when the app came from the cache. The first time, after everything the first screen needs.
   const go = () => void register().catch(() => undefined);
-  if (document.readyState === 'complete') go();
+  if (sw.controller || document.readyState === 'complete') go();
   else addEventListener('load', go, { once: true });
 }

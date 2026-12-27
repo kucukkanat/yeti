@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { setCacheNameDetails } from 'workbox-core';
-import { createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { PrecacheController, PrecacheRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { APP_NAME, STORAGE_PREFIX } from './config-static.ts';
 
@@ -8,9 +8,30 @@ declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: { url: string; r
 
 // Other pages live on the same origin: our cache carries our name, and we never list or delete anyone else's.
 setCacheNameDetails({ prefix: STORAGE_PREFIX });
-precacheAndRoute(self.__WB_MANIFEST);
+const files = new PrecacheController();
+files.addToCacheList(self.__WB_MANIFEST);
+registerRoute(new PrecacheRoute(files));
 // Every address below the app's folder is the same document; the router takes it from there.
-registerRoute(new NavigationRoute(createHandlerBoundToURL('index.html')));
+registerRoute(new NavigationRoute(files.createHandlerBoundToURL('index.html')));
+
+/** Several files at once: Workbox's own way is one after the other, which makes an update slow to arrive on a phone. */
+const install = async () => {
+  const cache = await caches.open(files.strategy.cacheName);
+  const todo = [...files.getURLsToCacheKeys()];
+  const some = async () => {
+    for (let next = todo.shift(); next; next = todo.shift()) {
+      const [url, key] = next;
+      if (await cache.match(key)) continue;
+      // An address without a hash in it may still be in the browser's cache from the version before.
+      const r = await fetch(url, { cache: url === key ? 'default' : 'reload', credentials: 'same-origin' });
+      if (!r.ok) throw new Error(`${r.status} ${url}`);
+      await cache.put(key, r);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, some));
+};
+self.addEventListener('install', (e) => e.waitUntil(install()));
+self.addEventListener('activate', (e) => void files.activate(e));
 
 /**
  * The yeti's animations are too large to fetch before they are needed. Their address changes whenever they do, so one
