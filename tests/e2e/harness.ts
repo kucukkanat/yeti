@@ -45,20 +45,22 @@ export async function until(f: () => unknown, message: string, ms = 6000) {
 /** A finger. Points are [x, y]; `ms` is the time between moves. */
 export async function touch(page: any) {
   const cdp = await page.context().newCDPSession(page);
-  const send = (type: string, p?: [number, number]) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [] });
+  const send = (type: string, p?: [number, number], at?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ x: p[0], y: p[1] }] : [], ...(at ? { timestamp: at / 1000 } : {}) });
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
   return {
     down: (x: number, y: number) => send('touchStart', [x, y]),
     move: (x: number, y: number) => send('touchMove', [x, y]),
     up: () => send('touchEnd'),
     async drag(from: [number, number], to: [number, number], { steps = 10, ms = 16, release = true, pause = 0 } = {}) {
-      await send('touchStart', from);
+      // Each touch says when it was meant to happen: on a busy machine they arrive late, and a flick would become a slow drag.
+      const t0 = Date.now();
+      await send('touchStart', from, t0);
       for (let i = 1; i <= steps; i++) {
-        await send('touchMove', [from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps]);
+        await send('touchMove', [from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps], t0 + i * ms);
         await wait(ms);
       }
       if (pause) await wait(pause);
-      if (release) await send('touchEnd');
+      if (release) await send('touchEnd', undefined, t0 + (steps + 1) * ms + pause);
     },
   };
 }
