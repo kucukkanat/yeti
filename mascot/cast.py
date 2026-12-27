@@ -1,4 +1,4 @@
-"""The other characters. WHO=penguin|golem|baby|yeti OUT=x.png python cast.py; YAW turns the camera, SIZE, SPP and N as for yeti.py."""
+"""The other characters. WHO=penguin|baby|yeti (the golem: golem.py) OUT=x.png python cast.py; YAW turns the camera, SIZE, SPP and N as for yeti.py."""
 import os,sys; os.environ.setdefault('SNOW','0')
 WHO=os.environ.get('WHO','penguin')
 if WHO in('baby','yeti'): from yeti import *
@@ -176,66 +176,6 @@ def penguin():
     wax=clayform('wax',lambda p:ell(p,(0,0,0),(.036,.012,.034))+.004*noise(p,30,1),(-.06,-.03,-.06),(.06,.03,.06),SEAL,.004,1); wax.matrix_world=Matrix.Translation((0,yy(0,-.01)-.004,-.016)); parts.append(wax)
     place(parts,Matrix.Translation((HT[0]+.010,-(HT[1]+.415),HT[2]-.225))@rot(16,9,4))
 
-def golem():
-    """The rival: the mountain itself, got up. Older than the yeti, slower than the yeti, and tired of the noise."""
-    SN=mat('snow','#E0E8F4',rough=.75,sss=.3); nt=SN.node_tree; n=nt.nodes; B=n['Principled BSDF']; B.inputs['Subsurface Radius'].default_value=(.08,.13,.20); B.inputs['Subsurface Scale'].default_value=.3
-    tc=n.new('ShaderNodeTexCoord'); a=n.new('ShaderNodeTexNoise'); a.inputs['Scale'].default_value=30; a.inputs['Detail'].default_value=9; a.inputs['Roughness'].default_value=.68; bp=n.new('ShaderNodeBump'); bp.inputs['Strength'].default_value=.85; bp.inputs['Distance'].default_value=.022; nt.links.new(tc.outputs['Object'],a.inputs['Vector']); nt.links.new(a.outputs[0],bp.inputs['Height']); nt.links.new(bp.outputs[0],B.inputs['Normal'])
-    ge=n.new('ShaderNodeNewGeometry'); rp=n.new('ShaderNodeValToRGB'); e=rp.color_ramp.elements; e[0].position,e[1].position=.36,.475; e[0].color=lin('#5E93C8'); e[1].color=lin('#E4EBF6'); nt.links.new(ge.outputs['Pointiness'],rp.inputs[0]); nt.links.new(rp.outputs[0],B.inputs['Base Color'])   # old ice shows in the seams
-    ICE=mat('ice','#8CCBF0',rough=.12,sss=.25,coat=.6); q=ICE.node_tree.nodes['Principled BSDF']; q.inputs['Transmission Weight'].default_value=.45; q.inputs['IOR'].default_value=1.31; bumpy(ICE,7,.25,.02)
-    BARK=worn('bark','#5A3B26','#8D6A4B',rough=.9,scale=14,bump=.9,fine=38)
-    GLOW=mat('glow','#BDF1FF',rough=.3,sss=0); g=GLOW.node_tree.nodes['Principled BSDF']; g.inputs['Emission Color'].default_value=lin('#4FD2FF'); g.inputs['Emission Strength'].default_value=2.6
-    H=V3(.03,.44,1.500)
-    def body(p):
-        d=join(ell(p,(0,.0,1.13),(.60,.45,.45)),ell(p,(0,.07,.70),(.44,.39,.34)),.07); d=join(d,ell(p,(0,-.16,1.50),(.52,.32,.28)),.09)
-        for s_,h in((-1,.0),(1,.07)):
-            d=join(d,ell(p,(s_*.69,.0,1.41+h),(.36,.36,.33)),.035); d=join(d,ell(p,(s_*.89,.05,1.04+h*.6),(.225,.235,.27)),.035)          # shoulder, upper arm
-            d=join(d,ell(p,(s_*.31,.02,.33),(.255,.28,.30)),.045); d=join(d,ell(p,(s_*.34,.13,.09),(.275,.35,.15)),.04)                 # stumps for legs
-            for t in(-1,0,1): d=join(d,ell(p,(s_*.34+t*.155,.41-.03*abs(t),.07),(.090,.10,.085)),.03)
-        # right: knuckles on the ground. left: scratching the ground beside him, palm half open
-        for s_,fx,fz in((-1,-.97,.0),(1,1.00,.0)):
-            d=join(d,ell(p,(fx,.15,.64),(.295,.295,.35)),.035); d=join(d,ell(p,(fx,.27,.245),(.265,.275,.215)),.04)
-            for t in range(4): x=fx+(t-1.5)*.135; d=join(d,limb(p,[(x,.42,.31),(x,.530,.22),(x,.485,.085)],[.078,.082,.070],.03),.018)
-            d=join(d,limb(p,[(fx-s_*.235,.27,.31),(fx-s_*.285,.41,.23),(fx-s_*.23,.52,.18)],[.085,.080,.066],.03),.02)
-        return cut(d,p[...,2]-.0,.02)
-    def skull(p):
-        q=p-H; d=join(ell(q,(0,0,.02),(.300,.285,.270)),ell(q,(0,.09,-.165),(.265,.235,.135)),.05)                                        # long heavy jaw, pushed forward
-        d=join(d,limb(q,[(-.265,.165,.130),(-.13,.275,.085),(0,.300,.060),(.13,.275,.100),(.265,.165,.155)],[.062,.082,.070,.082,.062],.05),.035)   # one brow over both eyes
-        for s_ in(-1,1): d=cut(d,ell(q,(s_*.120,.300,-.005),(.082,.085,.058)),.02); d=join(d,ell(q,(s_*.205,.185,-.085),(.095,.10,.075)),.04)
-        d=join(d,ell(q,(0,.300,-.045),(.070,.075,.062)),.03); return d
-    pre=lambda p:join(body(p),skull(p),.03)
-    mouth=[onto(pre,H+V3(x,.6,z),(0,1,0),.7)-V3(0,.004,0) for x,z in((-.170,-.165),(-.085,-.128),(0,-.120),(.085,-.128),(.165,-.150),(.195,-.175))]
-    def f(p): near=np.exp(-(((p-H-V3(0,.30,0))**2).sum(-1))/.05); return cut(pre(p)+(.036*noise(p,2.6,0)+.012*noise(p,6,1)+.008*np.abs(noise(p,15,2))+.004*noise(p,34,3))*(1-.72*near),limb(p,mouth,[.010,.016,.019,.019,.015,.008],.01),.014)
-    b=clayform('golem',f,(-1.40,-.62,.0),(1.40,1.0,2.02),SN,.0170,2); s=Skin(b); r=np.random.default_rng(3)
-    clayform('dark',lambda p:limb(p,[m-V3(0,.016,0) for m in mouth],[.007,.012,.015,.015,.011,.005],.01),tuple(H+V3(-.25,.05,-.28)),tuple(H+V3(.28,.55,-.05)),mat('gap','#27405F',rough=.9,sss=0),.005,1)
-    for s_ in(-1,1):   # eyes: a cold light far inside
-        c=H+V3(s_*.120,.232,-.002); ball('hole',(c[0],-c[1]+.012,c[2]),(.074,.030,.050),mat('hole','#16283F',rough=.9,sss=0)); o=ball('eye',(c[0]-s_*.004,-c[1]-.016,c[2]-.002),(.040,.020,.031),GLOW); o.rotation_euler=(0,math.radians(s_*10),0)
-    def shard(at,d,l,w,m=ICE):   # a crystal: six sides, not quite even
-        import bmesh
-        d=unit(np.array(d,float)); u=unit(np.cross(d,[.3,.9,.2])); v=np.cross(d,u); at=np.array(at,float); bm=bmesh.new(); k=[r.uniform(.8,1.2) for _ in range(6)]; ring=lambda t,c:[bm.verts.new(Vector(at+d*l*(t+r.uniform(-.03,.03)*(c<1))+(u*math.cos(q_*math.pi/3)+v*math.sin(q_*math.pi/3))*w*c*k[q_])) for q_ in range(6)]; ring(-.15,.85); ring(.55,1.); ring(.74,.72); bm.verts.new(Vector(at+d*l)); bmesh.ops.convex_hull(bm,input=bm.verts); me=bpy.data.meshes.new('shard'); bm.to_mesh(me); bm.free(); o=link(bpy.data.objects.new('shard',me)); z=o.modifiers.new('b','BEVEL'); z.width=w*.10; z.segments=2; o=to_mesh(o); o.data.materials.append(m); return o
-    for x,y,z,dx,dy,dz,l,w in((-.80,.06,1.66,-.45,.05,1,.40,.075),(-.66,.10,1.70,-.10,.0,1,.52,.090),(-.52,.14,1.70,.12,.1,1,.32,.065),(-.92,.02,1.55,-.9,-.05,.8,.27,.058),(-.70,-.10,1.68,-.25,-.3,1,.26,.055),(-.30,.28,1.72,-.1,.2,1,.30,.062),(1.02,.08,1.55,1,0,.55,.24,.055),(-1.22,-.10,.78,-1,-.1,.55,.25,.055),(-1.20,-.05,.62,-1,-.15,.25,.19,.046),(1.23,-.10,.74,1,-.1,.5,.22,.050)): shard((x,y,z),(dx,dy,dz),l,w)
-    def icicle(x,z,l,w):
-        try: g_,_=s.at(x,z,-.012)
-        except TypeError: return
-        t=np.linspace(0,1,9); tube('icicle',[(g_.x+.004*math.sin(k*7+x*50),g_.y-.004,g_.z-k*l) for k in t],[w*(1-k)**.75*(1+.10*math.sin(k*17+x*90))+.0015 for k in t],ICE,res=12)
-    for x,l in((-.215,.16),(-.165,.23),(-.110,.20),(-.055,.31),(.005,.37),(.062,.27),(.115,.32),(.165,.19),(.215,.14)): icicle(H[0]+x,H[2]-.235+.10*abs(x),l,.027)   # beard
-    for x,l in((-.235,.075),(-.19,.05),(.185,.055),(.235,.085)): icicle(H[0]+x,H[2]+.075,l,.014)
-    for x,z,l in((-.80,1.20,.12),(-.70,1.16,.17),(-.62,1.18,.10),(.74,1.24,.15),(.83,1.24,.10),(-.20,.47,.09),(.12,.45,.12),(.20,.46,.07)): icicle(x,z,l,.020)
-    for q_ in(-1,1): p0=mouth[1 if q_<0 else 4]; tube('tusk',[(p0[0],-p0[1]+.015,p0[2]-.018),(p0[0]+q_*.004,-p0[1]-.018,p0[2]+.020),(p0[0]+q_*.012,-p0[1]-.024,p0[2]+.062)],[.024,.019,.004],ICE,res=12)   # underbite
-    # a little fir that took root on his shoulder
-    T0=V3(.72,.04,1.76); top=T0+V3(.05,.0,.52); clayform('trunk',lambda p:limb(p,[tuple(T0-V3(0,0,.08)),tuple(T0+V3(.0,0,.2)),tuple(top)],[.026,.019,.004],.02)+.002*noise(p,40,1),tuple(T0-.12),tuple(top+.10),BARK,.006,0); tw,sn=[],[]
-    for k in np.linspace(.10,.97,13):
-        o=T0+(top-T0)*k; L=.235*(1-k)+.03
-        for q_ in range(7): an=q_*2*math.pi/7+k*19; dv=V3(math.cos(an),math.sin(an),0); e_=o+dv*L+V3(0,0,-.10*(1-k)*.8+.02); tw.append(([tuple(o),tuple(o+dv*L*.5+V3(0,0,.012)),tuple(e_)],38,.006,.013,.022)); sn.append(([tuple(o+dv*L*.35+V3(0,0,.022)),tuple(o+dv*L*.6+V3(0,0,.018)),tuple(e_+V3(0,0,.012))],9,.006,.010,.008))
-    strands('fir',tw,'#23563B',.0042,seed=4,points=7); strands('frost',sn,'#F4F8FF',.0046,seed=5,points=6)
-    # the robin, who lives here
-    R=V3(H[0]-.085,H[1]-.02,0); R[2]=1.835; BR=mat('robin',None,rough=.85,sss=.05); rb=clayform('robin',lambda p:join(join(ell(p-R,(0,0,0),(.070,.085,.066)),ell(p-R,(.004,.038,.066),(.050,.050,.047)),.03),limb(p-R,[(0,-.06,.0),(-.01,-.14,.030),(-.012,-.19,.045)],[.030,.018,.014],.02),.02),tuple(R-V3(.12,.24,.11)),tuple(R+V3(.12,.15,.15)),BR,.0055)
-    c1,c2,c3=[np.array(lin(c)[:3]) for c in('#6B4A30','#E2581E','#F3EADB')]
-    def rc(x,y,z): u=np.stack([x-R[0],-y-R[1],z-R[2]],1); red=((u[:,0]/.050)**2+((u[:,2]-.040)/.058)**2<1)&(u[:,1]>.03); wh=(u[:,2]<-.012)&(u[:,1]>-.03); return np.where(red[:,None],c2,np.where(wh[:,None],c3,c1))
-    paint(rb,rc); region=lambda k:(lambda Q:np.linalg.norm(rc(Q[:,0],Q[:,1],Q[:,2])-k,axis=1)<1e-6)
-    for nm,c,h_ in(('r1',c1,'#6B4A30'),('r2',c2,'#EE6424'),('r3',c3,'#F3EADB')): fuzz(nm,rb,h_,region(c),.020,7000,comb=(0,.4,-1),lift=.25,clump=.35,clump_n=500,radius=.0016,seed=7)
-    for q_ in(-1,1): ball('reye',(R[0]+.004+q_*.030,-(R[1]+.078),R[2]+.078),(.0105,)*3,DK); tube('leg',[(R[0]+q_*.024,-R[1]-.01,R[2]-.05),(R[0]+q_*.026,-R[1]-.02,R[2]-.115)],[.0050,.0050],BARK)
-    tube('rbeak',[(R[0]+.004,-(R[1]+.082),R[2]+.064),(R[0]+.004,-(R[1]+.118),R[2]+.060)],[.011,.002],DK)
-
 def baby():
     """The little one: mostly head. Wears the scarf he will grow into, and a hat someone knitted."""
     def f(P):   # shrinks what is under the chin, keeps the head
@@ -272,7 +212,7 @@ def baby():
     for g in GROOMS:
         if g['src']!='head' or g['obj'].name.startswith('bob'): continue
         d=g['obj'].data; n=len(d.points); v=np.empty(n*3,'f'); d.attributes['position'].data.foreach_get('vector',v); k=g['X'].shape[1]; X=v.reshape(-1,k,3); root=((X[:,0]-c)@up)>-.02; X[root]=X[root][:,:1]; tip=((X-c)@up)>.03; X=np.where(tip[...,None],X[:,:1],X); d.attributes['position'].data.foreach_set('vector',X.astype('f').ravel()); d.update_tag()
-{'penguin':penguin,'golem':golem,'baby':baby,'yeti':lambda:None}[WHO]()
+{'penguin':penguin,'baby':baby,'yeti':lambda:None}.get(WHO,lambda:None)()
 studio(target=(.0,0,1.0),size=env('SIZE',480),samples=env('SPP',28),threads=env('THREADS',4),yaw=env('YAW',-4.),height=1.5,lens=env('LENS',100),key=262); sc=bpy.context.scene; sc.cycles.max_bounces=14; sc.world.node_tree.nodes['Background'].inputs[1].default_value=.5
 cam=sc.camera; T0=Vector((0,0,env('AIMZ',1.05))); cam.rotation_euler=(T0-cam.location).to_track_quat('-Z','Y').to_euler()
 if __name__=='__main__': render(env('OUT','cast.png'),bg='#9AD4FF')

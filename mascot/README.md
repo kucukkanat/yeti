@@ -13,7 +13,8 @@ The character is built in code with Blender 5.3 used as a Python module, so ever
 | `props.py` | His book and glasses, and the clips of pull to refresh: book, read, found, toss |
 | `treasure.py` | The chest, its key, the snow and the notepad, and the clips around a backup: chest, bury, quiz, right, wrong, dig, treasure |
 | `bake.sh` | Bakes every clip: `./bake.sh .venv/bin/python out` (resumes if stopped) |
-| `cast.py` | The other characters, as still models: `WHO=penguin`, `golem` or `baby` |
+| `cast.py` | The other characters, as still models: `WHO=penguin` or `baby` |
+| `golem.py` | The snow golem, with his skeleton and his clips |
 | `gpu.py` | Renders with the Blender app on a Mac's graphics chip: 2 s a frame instead of 13 |
 | `pack.py` | Packs frames for the app: `python pack.py out ..` writes `public/mascot/*.avif` and `src/ui/mascot-clips.ts`. Clips that are not in `out` stay as they are, so new ones can be baked alone: `CLIPS="book read" ./bake.sh ...` |
 | `flock.py` | The 24 default avatars in `public/flock` |
