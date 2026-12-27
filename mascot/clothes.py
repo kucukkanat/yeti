@@ -77,7 +77,7 @@ def dress(w):
         g=part('gbody'); bv=BVHTree.FromPolygons([tuple(x) for x in verts(g)],[tuple(p.vertices) for p in g.data.polygons])
         for z in(1.10,.88,.66):
             h=bv.ray_cast(Vector((-.02,-3,z)),Vector((0,1,0))); o=ball('gbody',tuple(np.array(h[0])+[0,-.006,0]),(.040,.018,.040),BT,seg=24)
-    if w=='beanie': beanie(HAT(.17,10,-10),'#2B59C3','#F4E7CF')
+    if w=='beanie': beanie(HAT(.24,10,-14),'#2B59C3','#F4E7CF')
     if w=='helmet':
         M=HAT(.17,7,-6); Y=mat('hard','#F4A81D',rough=.25,sss=0,coat=.7); GR=mat('lampcase','#3A4150',rough=.35,sss=0,coat=.4); LN=glowing('lens','#FFF1B8',3.); ST=mat('band','#5E3A1E',rough=.6,sss=0); o=[cup('hatb',.545,.505,.40,Y,p=.8,thick=.03),ring_(.565,.525,.030,Y)]
         pk=ball('hatb',(0,-.50,-.005),(.36,.20,.028),Y); pk.rotation_euler=(math.radians(9),0,0); o.append(pk)
