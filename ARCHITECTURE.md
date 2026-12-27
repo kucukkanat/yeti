@@ -233,6 +233,7 @@ Screens that offer such changes wait for `useOwnKnown(kind)`: not loaded is not 
 - **Publish queue** (`publish-queue.ts`): survives restarts, waits while offline, retries each relay up to eight times, stops when a relay refuses for good.
 - **Launch pictures** for iPhones are in `public/splash`, made by `scripts/splash.py`. They are not precached.
 - **CSP** is added at build time in `vite.config.ts`: no inline scripts or style elements. React's `style` prop is fine.
+- **Files of the build** (`part` in `vite.config.ts`): one script for each area (account, feed, messages …), one for the libraries and one for the app, about 16 instead of one for each screen. An update fetches about 12 files.
 - **Service worker** (`src/sw.ts`): precaches the app and the generated avatars, serves every address below its folder from the cache, and keeps the mascot's animation sheets after their first use. The app asks for a new version at launch and when it comes back into sight; its files are fetched eight at a time. It starts by itself in the first seconds and out of sight, otherwise on a tap on Restart.
 
 - **Media** (`src/features/media/`): a tap on any `MediaGrid` opens the full-screen viewer; pass `onOpen` only to do something else. Composers call `prepareMedia(file)` from `@/features/media/prepare` before `uploadBlob`: it turns, shrinks and re-draws photos, and blanks the location in MP4 video. This folder may be imported by other features.

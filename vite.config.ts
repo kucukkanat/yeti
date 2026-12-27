@@ -52,6 +52,32 @@ function staticHost(): Plugin {
   };
 }
 
+interface Graph {
+  getModuleInfo(id: string): { importers: readonly string[] } | null;
+}
+/**
+ * One file for each part of the app instead of one for each screen: fewer to fetch, above all in an update.
+ * What the first screen needs is found by following the imports from the start, so that nothing else ends up in it.
+ */
+function part(id: string, graph: Graph): string | null {
+  // Fonts are fetched only by the look that uses them.
+  if (id.includes('@fontsource')) return null;
+  const lib = id.includes('/node_modules/') || id.startsWith('\0');
+  if (first(id, graph)) return lib ? 'libraries' : 'app';
+  if (/bip39|wordlists|nip06|bip32/.test(id)) return 'words';
+  if (lib || id.includes('/src/nostr/')) return 'signing';
+  const feature = /\/src\/features\/(\w+)\//.exec(id)?.[1];
+  if (feature) return feature;
+  return id.includes('/src/') ? 'extras' : null;
+}
+/** Whether the start of the app imports this, directly or through others. */
+function first(id: string, graph: Graph, seen = new Set<string>()): boolean {
+  if (seen.has(id)) return false;
+  seen.add(id);
+  const info = graph.getModuleInfo(id);
+  return !!info && (/\/src\/main\.tsx$|index\.html$/.test(id) || info.importers.some((i) => first(i, graph, seen)));
+}
+
 export default defineConfig(({ mode, command, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
   /** The folder the site lives in. Set VITE_BASE to serve it from somewhere else. */
@@ -62,7 +88,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
     server: { port: 5173, strictPort: true },
     preview: { port: 4173, strictPort: true },
     worker: { format: 'es' },
-    build: { target: ['es2022', 'safari16.4'], manifest: true, reportCompressedSize: false },
+    build: { target: ['es2022', 'safari16.4'], manifest: true, reportCompressedSize: false, rolldownOptions: { output: { codeSplitting: { includeDependenciesRecursively: false, groups: [{ name: part }] } } } },
     plugins: [
       react(),
       { name: 'app-name', transformIndexHtml: (html) => html.replaceAll('%APP_NAME%', APP_NAME).replaceAll('%APP_DESCRIPTION%', APP_DESCRIPTION) },
