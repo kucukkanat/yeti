@@ -10,7 +10,7 @@ export default function ReactionsScreen() {
   if (e?.type !== 'event')
     return (
       <Screen title="Likes and reposts">
-        <EmptyState pose="shrug" title="This link is broken" />
+        <EmptyState pose="grump" title="This link is broken" />
       </Screen>
     );
   return <People id={e.id} author={e.author} />;

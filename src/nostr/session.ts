@@ -15,6 +15,8 @@ export interface Account {
    * Never saved, and gone as soon as the key may be in use somewhere else.
    */
   fresh?: boolean;
+  /** Made on this device, not brought here. Stays. */
+  made?: boolean;
   /** Non-secret connection details for external signers. */
   data?: Record<string, string>;
 }
@@ -164,7 +166,7 @@ export class Session {
 
   async createAccount(): Promise<string> {
     const pubkey = await crypt.createKey();
-    return this.add({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: false, fresh: true });
+    return this.add({ pubkey, kind: 'local', createdAt: Date.now(), backedUp: false, fresh: true, made: true });
   }
   /** nsec or hex. They already hold a copy, so it counts as backed up. */
   async importSecret(text: string): Promise<string> {

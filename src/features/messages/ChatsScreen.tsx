@@ -48,7 +48,7 @@ export default function ChatsScreen() {
               <Footnote>Messages are encrypted. Only you and the other person can read them.</Footnote>
             </>
           ) : (
-            <EmptyState pose="wave" title="No messages yet" action={<Button onClick={() => nav.push(links.newChat)}>New message</Button>}>
+            <EmptyState pose="nomail" title="No messages yet" action={<Button onClick={() => nav.push(links.newChat)}>New message</Button>}>
               Messages are encrypted. Only you and the other person can read them.
             </EmptyState>
           )}

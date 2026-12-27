@@ -6,5 +6,6 @@ export const paths = {
   words: '/sign-in/words',
   advanced: '/settings/advanced',
   notifications: '/settings/notifications',
+  wardrobe: '/settings/yeti',
   install: '/install',
 } as const;

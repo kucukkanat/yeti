@@ -87,7 +87,7 @@ export default function ActivityScreen() {
           <Spinner />
         ) : (
           <EmptyState
-            pose="sleep"
+            pose={offline ? 'cable' : 'sleep'}
             title={offline ? 'You are offline' : 'All quiet'}
             action={
               !offline && (

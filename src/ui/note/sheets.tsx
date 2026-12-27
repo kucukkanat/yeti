@@ -10,6 +10,7 @@ import { Footnote, Group, Row, Spinner } from '../List.tsx';
 import { haptic } from '../motion/index.ts';
 import { Screen } from '../Screen.tsx';
 import { useScreen } from '../screen-context.ts';
+import { play } from '../stage.ts';
 import { toast, toastError } from '../Toast.tsx';
 import css from './sheets.module.css';
 
@@ -75,7 +76,7 @@ export function ReportSheet({ pubkey, note }: { pubkey: string; note?: NostrEven
       await client.actions.report({ pubkey, ...(note ? { note } : {}) }, reason, words);
       close();
       const muted = client.actions.isMuted(pubkey);
-      toast('Report sent', muted ? {} : { ms: 6000, action: { label: `Mute ${name}`, run: () => void client.actions.setMuted(pubkey, true).then(() => toast(`You will not see ${name} any more`), toastError) } });
+      toast('Report sent', muted ? {} : { ms: 6000, action: { label: `Mute ${name}`, run: () => void client.actions.setMuted(pubkey, true).then(() => (toast(`You will not see ${name} any more`), void play({ id: 'mute' })), toastError) } });
     } catch (e) {
       toastError(e);
       setBusy(false);

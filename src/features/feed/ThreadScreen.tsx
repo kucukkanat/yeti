@@ -17,7 +17,7 @@ export default function ThreadScreen() {
   if (entity?.type !== 'event')
     return (
       <Screen title="Note">
-        <EmptyState pose="shrug" title="This link is broken">
+        <EmptyState pose="grump" title="This link is broken">
           Ask for it again, or open the note from a profile.
         </EmptyState>
       </Screen>

@@ -14,7 +14,7 @@ export default function ListScreen() {
   return (
     <Screen title="List">
       {!at ? (
-        <EmptyState pose="shrug" title="This link is broken" />
+        <EmptyState pose="grump" title="This link is broken" />
       ) : ready ? (
         <EmptyState pose="search" title="List not found">
           It may have been deleted, or its server is not answering.
@@ -85,7 +85,7 @@ function Feed({ event }: { event: NostrEvent }) {
             </Pressable>
           )}
           {state.items.map((i) => i.event && <NoteRow key={i.id} note={i.event} {...(i.repost ? { repostedBy: i.repost.pubkey } : {})} />)}
-          {!state.items.length && (state.status === 'loading' ? <Spinner /> : <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'No notes yet'} />)}
+          {!state.items.length && (state.status === 'loading' ? <Spinner /> : <EmptyState pose={state.offline ? 'cable' : 'sleep'} title={state.offline ? 'You are offline' : 'No notes yet'} />)}
           {state.loadingMore && <Spinner label="Loading older notes" />}
           <div ref={end} />
         </>

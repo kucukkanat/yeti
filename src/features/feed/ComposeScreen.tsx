@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { links, nav, useRoute } from '@/app';
 import { client, isAddressable, naddr, nevent, parseEntity, tagValue, uploadBlob, useEvent, useMe, useProfile } from '@/nostr';
-import { Avatar, Button, haptic, IconButton, QuoteCard, Screen, Spinner, TextField, toast, toastError, useScreen } from '@/ui';
+import { Avatar, Button, calm, drawn, haptic, IconButton, play, prepareClip, QuoteCard, Screen, Spinner, TextField, toast, toastError, useScreen } from '@/ui';
 import css from './compose.module.css';
 import { cheer, firstNote } from './Cheer';
 import { draftKey, drafts, signing } from './drafts';
 import { newPoll, PollEditor, pollProblem, type PollForm } from './PollEditor';
 import { PictureCard, Pick, Ring } from './ComposeParts';
 import { flyToFeed } from './fly';
+import { Painter } from './Painter';
 import { markMentions } from './mentions';
 import { imetaTag, pickPictures, prepare, type Attachment } from './pictures';
 import { expectLanding } from './place';
@@ -83,6 +84,7 @@ export default function ComposeScreen() {
   }, [me, key, setNamed]);
 
   const attach = async () => {
+    prepareClip('paint');
     const files = (await pickPictures()).slice(0, MOST - pictures.length);
     for (const f of files) {
       try {
@@ -95,6 +97,7 @@ export default function ComposeScreen() {
   };
   useEffect(() => {
     kept = undefined;
+    prepareClip('plane');
     return () => abort.current?.abort();
   }, []);
 
@@ -127,7 +130,9 @@ export default function ComposeScreen() {
     const back = { text, named };
     const { tab, stack } = nav.state.get();
     const toFeed = !replyTo && tab === 'home' && stack.length === 1;
-    if (toFeed) flyToFeed(paper.current, text);
+    // After somebody's very first note he has something else to do.
+    const plane = drawn('plane') && !calm() && client.store.query({ kinds: [1], authors: [me] }).length > 0;
+    if (toFeed) flyToFeed(paper.current, text, plane);
     close();
     // Until it is signed, the draft is the only copy.
     const safe = drafts.save(me, key, back).catch(() => undefined);
@@ -140,10 +145,12 @@ export default function ComposeScreen() {
       if (first && toFeed) cheer();
       if (first) toast('Your first note is out', { ms: 3600 });
       else if (!toFeed) toast(replyTo ? 'Reply sent' : 'Posted');
+      if (!first && plane) void play({ id: 'plane' });
     } catch (e) {
       // Signing was refused or failed: nothing left this device. Keep the words and offer them again.
       await safe;
       toastError(e);
+      void play({ id: 'crash' });
       kept = { key, pictures, poll, warning };
       nav.push(links.compose({ ...(replyTo ? { reply: replyTo } : {}), ...(quote ? { quote } : {}) }));
     }
@@ -234,7 +241,9 @@ export default function ComposeScreen() {
           </div>
         )}
         {poll && <PollEditor poll={poll} busy={busy} onChange={setPoll} />}
-        {pictures.length > 0 && (
+        {busy && drawn('paint') ? (
+          <Painter pictures={pictures} progress={progress} />
+        ) : pictures.length > 0 && (
           <div className={css['pictures']} data-noswipe="">
             {pictures.map((p) => (
               <PictureCard

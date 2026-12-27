@@ -272,7 +272,7 @@ function Nothing({ offline, alone }: { offline: boolean; alone: boolean }) {
   return (
     <div className={css['center']}>
       {offline ? (
-        <EmptyState pose="shrug" title="You are offline">
+        <EmptyState pose="cable" title="You are offline">
           Notes appear when you have a connection.
         </EmptyState>
       ) : (

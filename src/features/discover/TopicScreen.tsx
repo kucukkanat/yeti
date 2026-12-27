@@ -37,7 +37,7 @@ export default function TopicScreen() {
             <Bones rows={5} />
           </div>
         ) : (
-          <EmptyState pose={state.offline ? 'sleep' : 'search'} title={state.offline ? 'You are offline' : 'Quiet in here'} {...(state.offline ? {} : { action: <Button onClick={write}>Write the first note</Button> })}>
+          <EmptyState pose={state.offline ? 'cable' : 'search'} title={state.offline ? 'You are offline' : 'Quiet in here'} {...(state.offline ? {} : { action: <Button onClick={write}>Write the first note</Button> })}>
             {state.offline ? 'Notes appear when you have a connection.' : `Nobody has written about ${tag} lately.`}
           </EmptyState>
         ))}

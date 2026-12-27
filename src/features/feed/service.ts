@@ -3,9 +3,10 @@ import type { NostrClient } from '@/nostr/client';
 import { parseEntity } from '@/nostr/entities';
 import { threadRefs } from '@/nostr/threads';
 import { isHex64, Kind, tagValue, type NostrEvent } from '@/nostr/types';
-import { toast } from '@/ui';
+import { play, toast } from '@/ui';
 import { ActivityFeed, currentActivity } from './activity-feed';
 import { draftKey, drafts } from './drafts';
+import { watchLate } from './late-watch';
 
 /** Runs while someone is signed in: gathers activity and rescues notes that no server wanted. */
 export function start({ client, pubkey }: { client: NostrClient; pubkey: string }): () => void {
@@ -13,6 +14,7 @@ export function start({ client, pubkey }: { client: NostrClient; pubkey: string 
   currentActivity.set(feed);
   void feed.start();
 
+  const wake = watchLate();
   const handled = new Set<string>();
   const off = client.queue.deliveries.subscribe(() => {
     for (const [id, state] of Object.entries(client.queue.deliveries.get())) {
@@ -25,6 +27,7 @@ export function start({ client, pubkey }: { client: NostrClient; pubkey: string 
   });
   return () => {
     off();
+    wake();
     feed.stop();
     if (currentActivity.get() === feed) currentActivity.set(null);
   };
@@ -47,4 +50,5 @@ async function rescue(client: NostrClient, note: NostrEvent) {
     open();
     toast('No server accepted this note. Your text is still here.');
   } else toast('No server accepted your note', { action: { label: 'Open draft', run: open } });
+  void play({ id: 'crash' });
 }

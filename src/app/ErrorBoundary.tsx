@@ -14,7 +14,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
     if (!this.state.failed) return this.props.children;
     return (
       <Screen title="Something broke">
-        <EmptyState pose="shrug" title="This screen did not load" action={<Button onClick={() => (this.state.stale && navigator.onLine ? location.reload() : this.setState({ failed: false }))}>Try again</Button>}>
+        <EmptyState pose="grump" title="This screen did not load" action={<Button onClick={() => (this.state.stale && navigator.onLine ? location.reload() : this.setState({ failed: false }))}>Try again</Button>}>
           Check your connection, then try again.
         </EmptyState>
       </Screen>

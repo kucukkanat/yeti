@@ -321,7 +321,7 @@ export function Deck({ state, place, ref, onCurrent, onMore, refresh, reveal, ge
           <div className={css['slot']} data-slot={end} data-id="" style={{ height: '100%', maxHeight: height + 150, top: end * height }}>
             <div className={css['end']}>
               {state.end || state.offline ? (
-                <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'That is everything'}>
+                <EmptyState pose={state.offline ? 'cable' : 'sleep'} title={state.offline ? 'You are offline' : 'That is everything'}>
                   {state.offline ? 'Older notes load when you have a connection.' : 'You have read all the way back.'}
                 </EmptyState>
               ) : (

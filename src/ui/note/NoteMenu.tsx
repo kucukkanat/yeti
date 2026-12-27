@@ -10,6 +10,7 @@ import { canTranslate } from '../../lib/translate.ts';
 import { ActionSheet, type SheetAction } from '../ActionSheet.tsx';
 import { haptic, move } from '../motion/index.ts';
 import { useNavigate, usePresent } from '../screen-context.ts';
+import { play } from '../stage.ts';
 import { toast, toastError } from '../Toast.tsx';
 
 /** Works at the root and under a sub-path. */
@@ -37,9 +38,10 @@ async function copy(text: string, done: string) {
   }
 }
 
-/** Crumples every visible copy of a note, then asks for it to be deleted. The lists close the gap themselves. */
+/** The yeti eats it: every visible copy crumples, then deleting is asked for. The lists close the gap themselves. */
 export async function removeNote(note: NostrEvent) {
   haptic('success');
+  void play({ id: 'eat' });
   const copies = [...document.querySelectorAll<HTMLElement>(`[data-note="${note.id}"]`)].map((e) => e.closest<HTMLElement>('[data-nudge]') ?? e);
   await Promise.race([Promise.all(copies.map((el) => move(el).to({ scaleX: 0.3, scaleY: 0.12, rotate: 9, y: 24, opacity: 0 }, { spring: 'snappy' }))), new Promise((r) => setTimeout(r, 420))]);
   try {
@@ -112,7 +114,10 @@ export function NoteMenu({ note }: { note: NostrEvent }) {
       run: () => {
         client.actions
           .setMuted(note.pubkey, !muted)
-          .then(() => toast(muted ? `${name} is no longer muted` : `You will not see ${name} any more`, { action: { label: 'Undo', run: () => void client.actions.setMuted(note.pubkey, muted).catch(toastError) } }), toastError);
+          .then(() => {
+            toast(muted ? `${name} is no longer muted` : `You will not see ${name} any more`, { action: { label: 'Undo', run: () => void client.actions.setMuted(note.pubkey, muted).catch(toastError) } });
+            if (!muted) void play({ id: 'mute' });
+          }, toastError);
       },
     });
     if (me) {

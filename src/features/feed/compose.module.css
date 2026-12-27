@@ -224,3 +224,19 @@
   background: var(--soft);
   color: var(--on-soft);
 }
+.painter {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 16px 18px;
+  color: var(--muted);
+}
+.studio { position: relative; isolation: isolate; }
+/* The canvas in his picture is white, so what is painted on it takes on its light. */
+.canvas {
+  position: absolute;
+  overflow: hidden;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+.canvas > * { display: block; width: 100%; height: 100%; object-fit: cover; }

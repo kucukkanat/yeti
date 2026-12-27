@@ -1,23 +1,30 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { useAccount } from '../nostr/hooks.ts';
+import { authorColor } from './colors.ts';
+import { casting, dye, GOLD, little, outfit, rgb, tinted, type Look } from './look.ts';
 import { CLIPS, FRAME, type Clip } from './mascot-clips.ts';
 import css from './Mascot.module.css';
 import { haptic } from './motion/haptic.ts';
 import { calm } from './motion/spring.ts';
+import { usePrefs } from './prefs.ts';
+import { play as scene } from './stage.ts';
 
-export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled' | 'found' | 'toss' | 'chest' | 'bury' | 'quiz' | 'right' | 'wrong' | 'dig' | 'treasure';
+export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled' | 'found' | 'toss' | 'chest' | 'bury' | 'quiz' | 'right' | 'wrong' | 'dig' | 'treasure' | 'steps' | 'plane' | 'crash' | 'cable' | 'power' | 'paint' | 'night' | 'carpet' | 'eat' | 'push' | 'post' | 'nomail' | 'grump' | 'topple';
 
 /** What he does when a pose is asked for. One-off clips start and end standing still, so they always flow into idle. */
-const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled', found: 'found', toss: 'toss', chest: 'chest', bury: 'bury', quiz: 'quiz', right: 'right', wrong: 'wrong', dig: 'dig', treasure: 'treasure' };
+const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled', found: 'found', toss: 'toss', chest: 'chest', bury: 'bury', quiz: 'quiz', right: 'right', wrong: 'wrong', dig: 'dig', treasure: 'treasure', steps: 'babysteps', plane: 'plane', crash: 'crash', cable: 'cable', power: 'power', paint: 'paint', night: 'night', carpet: 'carpet', eat: 'eat', push: 'push', post: 'post', nomail: 'nomail', grump: 'grump', topple: 'topple' };
+/** The penguin and the golem. They never turn into a yeti, and do not play when poked. */
+const OTHERS: readonly Clip[] = ['post', 'nomail', 'grump', 'topple'];
 /** The frame that tells the story by itself, shown when motion is calm. */
-const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0, book: 39, chest: 31, bury: 75, quiz: 0, right: 20, wrong: 26, dig: 4, treasure: 32 };
+const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0, book: 39, chest: 31, bury: 75, quiz: 0, right: 20, wrong: 26, dig: 4, treasure: 32, carpet: 50, night: 0, plane: 30, crash: 13, power: 9, eat: 22, babysteps: 0, post: 65, nomail: 75, grump: 33, topple: 36 };
 /** What comes after a clip that does not end standing still. */
 const THEN: Partial<Record<Clip, Clip>> = { book: 'read', right: 'quiz', wrong: 'quiz' };
 /** These end in a picture of their own, and he stays in it. */
-const STAYS: readonly Clip[] = ['bury', 'treasure'];
+const STAYS: readonly Clip[] = ['bury', 'treasure', 'post', 'nomail', 'topple', 'carpet'];
 /** These begin in the middle of something: a picture of him standing about would only flash up before them. */
-const BUSY: readonly Clip[] = ['chest', 'bury', 'quiz', 'dig'];
+const BUSY: readonly Clip[] = ['chest', 'bury', 'quiz', 'dig', 'babysteps', 'cable', 'paint', 'night', 'carpet', 'power', 'crash', ...OTHERS];
 /** What is likely to be wanted next. Only fetched: each takes a lot of memory once decoded. */
-const SOON: Partial<Record<Clip, readonly Clip[]>> = { book: ['found', 'toss'], quiz: ['right', 'wrong', 'bury'], dig: ['treasure'], chest: ['quiz'] };
+const SOON: Partial<Record<Clip, readonly Clip[]>> = { book: ['found', 'toss'], quiz: ['right', 'wrong', 'bury'], dig: ['treasure'], chest: ['quiz'], cable: ['power'] };
 /** The frame at which a clip gets to the point: pages leave the book, or he shrugs. `onCue` is called then. */
 const CUE: Partial<Record<Clip, number>> = { found: 15, toss: 24 };
 /** Two pages are turned in a loop of reading. He looks up only between them, and not before the first. */
@@ -45,15 +52,15 @@ const give = (i: ImageBitmap | undefined) => {
   else users.delete(i);
   tidy(i);
 };
-const get = (clip: Clip) => fetch(`${import.meta.env.BASE_URL}mascot/${clip}.avif?v=${info(clip).v}`);
+const fetched = (clip: Clip) => fetch(`${import.meta.env.BASE_URL}mascot/${clip}.avif?v=${info(clip).v}`);
 async function load(clip: Clip): Promise<ImageBitmap> {
-  const r = await get(clip);
+  const r = await fetched(clip);
   if (!r.ok) throw new Error(String(r.status));
   // Decoded off the main thread, once. Drawing from an <img> this large decodes it again in the middle of a frame,
   // and asking for a smaller bitmap does the shrinking on the main thread.
   return createImageBitmap(await r.blob());
 }
-function sheet(clip: Clip): Promise<ImageBitmap> {
+function decoded(clip: Clip): Promise<ImageBitmap> {
   const s = sheets.get(clip) ?? load(clip);
   // Last used goes to the end of the line.
   sheets.delete(clip);
@@ -68,7 +75,16 @@ function sheet(clip: Clip): Promise<ImageBitmap> {
 }
 /** The clip itself when it has been drawn, otherwise idle. */
 const has = (c: Clip): Clip => (CLIPS[c] ? c : 'idle');
+/** The little one's first steps are his also when that clip is not there. */
+const role = (pose: MascotPose, pull: boolean, look: Look) => casting(pull ? 'book' : pose === 'steps' ? 'babysteps' : has(DOES[pose]), look, there);
 const info = (c: Clip) => CLIPS[c] ?? CLIPS.idle;
+const there = (c: Clip) => !!CLIPS[c];
+/** Decoded and waiting, for a scene in which several start together. False when one of them cannot be had. */
+export const ready = (poses: readonly MascotPose[]): Promise<boolean> =>
+  poses.every((p) => CLIPS[DOES[p]]) ? Promise.all(poses.map((p) => decoded(DOES[p]))).then(() => true, () => false) : Promise.resolve(false);
+/** Fetched, so that the moment it is needed it is here. */
+export const prepare = (p: MascotPose) => void (CLIPS[DOES[p]] && fetched(DOES[p]).catch(() => undefined));
+export const drawn = (p: MascotPose) => there(DOES[p]);
 /** He stands about for a while, then keeps still: nothing should wave at someone who is reading. */
 const FIDGET = 3;
 const STAND = 7 * FRAME.fps;
@@ -88,23 +104,43 @@ interface Props {
   react?: { pose: MascotPose; n: number };
   /** A clip got to its point. */
   onCue?: () => void;
+  /** A clip that does not go on for ever is over. */
+  onEnd?: () => void;
+  /** Always the big one, for trying on clothes. */
+  grown?: boolean;
 }
 
 /** The yeti. He never speaks: put words next to him, not in his mouth. Decorative, so hidden from screen readers. */
-export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true, react, onCue }: Props) {
+export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true, react, onCue, onEnd, grown }: Props) {
+  const account = useAccount();
+  const { wear } = usePrefs();
+  const small = grown ? undefined : little(account);
+  const clothes = small ? undefined : outfit(wear);
+  const colour = wear === 'gold' ? 'gold' : account ? authorColor(account.pubkey).body : undefined;
+  const own = has(DOES[pose]);
+  const dressed = role(pose, !!pull, { little: !!small && !pull, outfit: clothes })('idle') !== 'idle';
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<(clip: Clip) => void>(() => {});
   const pokes = useRef<number[]>([]);
   const cue = useRef(onCue);
+  const over = useRef(onEnd);
   useEffect(() => {
     cue.current = onCue;
+    over.current = onEnd;
   });
   const h = Math.round((size * FRAME.h) / FRAME.w);
   const w = Math.min(FRAME.w, Math.round(size * Math.min(3, typeof devicePixelRatio === 'number' ? devicePixelRatio : 2)));
 
   useEffect(() => {
     const el = canvas.current!;
-    const g = el.getContext('2d')!;
+    const dyed = colour ? (colour === 'gold' ? GOLD : rgb(colour)) : undefined;
+    // Reading pixels back from the graphics chip is what makes dyeing slow, so then he is drawn without it.
+    const g = el.getContext('2d', { willReadFrequently: !!dyed })!;
+    const real = role(pose, !!pull, { little: !!small && !pull, outfit: clothes });
+    /** How the clip that is really drawn is laid out: the little one has his own. */
+    const info = (c: Clip) => CLIPS[real(c)] ?? CLIPS.idle;
+    const sheet = (c: Clip) => decoded(real(c));
+    const get = (c: Clip) => fetched(real(c));
     let clip: Clip = has(DOES[pose]);
     let img: ImageBitmap | undefined;
     let before: { img: ImageBitmap; clip: Clip; frame: number; at: number } | undefined;
@@ -120,6 +156,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
     /** What he does once he has read to the end of the page. */
     let next: Clip | undefined;
     let cued = false;
+    let ended = false;
     const own = clip;
     let seen = false;
     let gone = false;
@@ -139,6 +176,11 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
       g.globalAlpha = mix;
       cell(img, clip, f);
       g.globalAlpha = 1;
+      if (dyed && tinted(clip) && (!before || tinted(before.clip))) {
+        const px = g.getImageData(0, 0, el.width, el.height);
+        dye(px.data, dyed);
+        g.putImageData(px, 0, 0);
+      }
       if (mix === 1) {
         give(before?.img);
         before = undefined;
@@ -163,6 +205,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
           began = performance.now();
           shown = -1;
           cued = false;
+          ended = false;
           wake();
         },
         () => {
@@ -217,11 +260,12 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
         } else if (loop) draw(f % frames, now);
         else if (f < frames) draw(f, now);
         else {
+          if (!ended) { ended = true; over.current?.(); }
           if (STAYS.includes(clip)) return;
           const then = THEN[clip];
           if (then) return void want(then);
           // Over, and he stands still. The next clip wakes him when it is here; until then there is nothing to draw.
-          if (want('idle') && info(own).loop && own !== 'idle') {
+          if (want('idle') && info(own).loop && own !== 'idle' && !(own === 'cable' && navigator.onLine)) {
             clearTimeout(nod);
             nod = window.setTimeout(() => start(own), NOD);
           }
@@ -258,8 +302,8 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
         idle = window.setTimeout(() => {
           const at = pull ? 'book' : own;
           if (pull) void sheet('read').catch(() => {});
-          else if (!SOON[at] && !STAYS.includes(at)) void sheet('idle').catch(() => {});
-          for (const c of SOON[at] ?? []) void get(c).catch(() => {});
+          else if (!SOON[at] && !STAYS.includes(at) && !OTHERS.includes(at)) void sheet('idle').catch(() => {});
+          for (const c of SOON[at] ?? []) if (there(c)) void get(c).catch(() => {});
         }, 400);
       }
       if (seen && !was) again();
@@ -268,8 +312,18 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
     io.observe(el);
     document.addEventListener('visibilitychange', again);
     addEventListener('online', again);
-    return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', again); removeEventListener('online', again); };
-  }, [pose, pull, held]);
+    /** The plug is in. If the notes take his place before he is done, the end of it is seen below them. */
+    let current = 0;
+    const powered = () => {
+      if (own !== 'cable' || !seen || document.hidden || !there('power')) return;
+      current = performance.now();
+      start('power');
+    };
+    addEventListener('online', powered);
+    return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', again); removeEventListener('online', again); removeEventListener('online', powered); if (current && performance.now() - current < 1500) void scene({ id: 'power' }); };
+    // `small` only grows by the day; whether he is little is what counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pose, pull, held, clothes, !small, colour]);
 
   const last = useRef(react?.n);
   useEffect(() => {
@@ -286,8 +340,8 @@ export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true,
     else play.current('startled');
   };
   return (
-    <span className={css['yeti']} data-pose={pose} data-late={BUSY.includes(DOES[pose]) ? '' : undefined} aria-hidden="true" style={{ width: size, height: h, backgroundImage: `url(${import.meta.env.BASE_URL}mascot/still.webp)` }} onPointerDown={pokeable ? poke : undefined}>
-      <canvas ref={canvas} width={w} height={Math.round((w * FRAME.h) / FRAME.w)} />
+    <span className={css['yeti']} data-pose={pose} data-yeti="" data-late={BUSY.includes(own) || dressed ? '' : undefined} aria-hidden="true" style={{ width: size, height: h, backgroundImage: `url(${import.meta.env.BASE_URL}mascot/still.webp)` }} onPointerDown={pokeable && !OTHERS.includes(own) ? poke : undefined}>
+      <canvas key={colour ? 'dyed' : ''} ref={canvas} style={small && dressed ? { transform: `scale(${small.toFixed(3)})`, transformOrigin: '50% 94%' } : undefined} width={w} height={Math.round((w * FRAME.h) / FRAME.w)} />
     </span>
   );
 }

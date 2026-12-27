@@ -26,7 +26,7 @@ export function PersonArticles() {
   if (e?.type !== 'profile')
     return (
       <Screen title="Articles">
-        <EmptyState pose="shrug" title="This link is broken" />
+        <EmptyState pose="grump" title="This link is broken" />
       </Screen>
     );
   return <By pubkey={e.pubkey} />;

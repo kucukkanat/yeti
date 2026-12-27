@@ -74,6 +74,7 @@ export default function SettingsScreen() {
       />
       <div style={{ height: 14 }} />
       <Group>
+        <Row to={paths.wardrobe} start={<Icon name="person" />} title="Your yeti" sub="What he wears" />
         <Row title="Calm motion" sub="Fades instead of bounces" end={<Switch label="Calm motion" checked={calmMotion} onChange={(v) => setPref('calmMotion', v)} />} />
         {platform() !== 'desktop' && (
           <Row

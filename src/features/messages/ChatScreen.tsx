@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { links, nav, useRoute } from '@/app';
 import { client, parseEntity, uploadBlob, useContacts, useIsMuted, useListsReady, useMe, useProfile } from '@/nostr';
-import { ActionSheet, Button, EmptyState, haptic, Icon, IconButton, InputBar, Link, move, Screen, scrollToTop, toast, toastError, useScreen, type SheetAction } from '@/ui';
+import { ActionSheet, Button, EmptyState, haptic, Icon, IconButton, InputBar, Link, move, play, Screen, scrollToTop, toast, toastError, useScreen, type SheetAction } from '@/ui';
 import { Bubble } from './Bubble';
 import { encryptFile, pickAnything, readyToSend, type Outgoing } from './files';
 import { useConversation, useInbox, useReach } from './hooks';
@@ -28,7 +28,7 @@ export default function ChatScreen() {
         </EmptyState>
       </Screen>
     );
-  if (!key) return <Screen title="Conversation"><EmptyState pose="shrug" title="This link is broken">Ask for a new one, or search for the person.</EmptyState></Screen>;
+  if (!key) return <Screen title="Conversation"><EmptyState pose="grump" title="This link is broken">Ask for a new one, or search for the person.</EmptyState></Screen>;
   return <Chat key={key} id={key} me={me} />;
 }
 
@@ -172,7 +172,7 @@ function Chat({ id, me }: { id: string; me: string }) {
   };
   const mute = (on: boolean, leave = false) => {
     if (leave) nav.back();
-    client.actions.setMuted(people[0]!, on).then(() => toast(on ? `${name} is muted.` : `${name} is no longer muted.`, on ? { action: { label: 'Undo', run: () => void client.actions.setMuted(people[0]!, false).catch(toastError) } } : {}), toastError);
+    client.actions.setMuted(people[0]!, on).then(() => toast(on ? `${name} is muted.` : `${name} is no longer muted.`, on ? { action: { label: 'Undo', run: () => void client.actions.setMuted(people[0]!, false).catch(toastError) } } : {}), toastError).then(() => on && client.actions.isMuted(people[0]!) && play({ id: 'mute' }));
   };
   const options = () => {
     const single = people.length === 1 && id !== me;

@@ -1,7 +1,8 @@
-import { setBadge } from '@/app';
+import { links, setBadge } from '@/app';
 import { createStore } from '@/lib/store';
 import type { NostrClient } from '@/nostr/client';
 import { Kind, type NostrEvent } from '@/nostr/types';
+import { play } from '@/ui';
 import { buildActivity, followedSince, unreadCount, type Entry } from './activity';
 
 export interface ActivityState {
@@ -23,6 +24,7 @@ export class ActivityFeed {
   private oldest = Infinity;
   private pending = false;
   private stopped = false;
+  private rolling = false;
 
   constructor(
     private readonly client: NostrClient,
@@ -45,6 +47,7 @@ export class ActivityFeed {
     await client.loadCached({ ...filter, limit: PAGE });
     if (this.stopped) return;
     this.derive();
+    void this.welcome();
     this.offs.push(
       client.live([{ ...filter, limit: PAGE }, { kinds: [Kind.Contacts], '#p': [me], limit: 60 }], {
         onready: (r) => {
@@ -73,6 +76,23 @@ export class ActivityFeed {
     if (!changed) return;
     void this.client.db.set(this.key('followers'), this.followers);
     this.derive();
+    void this.welcome();
+  }
+
+  /** The very first person to follow someone gets the red carpet. Only an account made here can know who that is. */
+  private async welcome() {
+    const { client } = this;
+    if (this.rolling || !client.session.account?.made) return;
+    const who = Object.entries(this.followers).filter(([p, at]) => at && !client.actions.isMuted(p));
+    if (who.length !== 1 || (await client.db.get<boolean>(this.key('carpet'))) || this.rolling) return;
+    this.rolling = true;
+    // Someone else may be in sight, or the app in the background. It keeps.
+    for (;;) {
+      if (this.stopped) return;
+      if (await play({ id: 'carpet', who: who[0]![0], words: 'Your first follower', to: links.profile(who[0]![0]) })) break;
+      await new Promise((r) => setTimeout(r, 4000));
+    }
+    void client.db.set(this.key('carpet'), true);
   }
 
   /** Many events arrive together; one pass is enough for all of them. */

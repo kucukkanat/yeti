@@ -23,6 +23,7 @@ export default defineFeature({
     { path: '/settings/connections', screen: lazyScreen(() => import('./ConnectionsScreen')), tab: 'me', label: 'Connections' },
     { path: paths.notifications, screen: lazyScreen(() => import('./NotificationsScreen')), tab: 'me', label: 'Notifications' },
     { path: paths.advanced, screen: lazyScreen(() => import('./AdvancedScreen')), tab: 'me', label: 'Advanced' },
+    { path: paths.wardrobe, screen: lazyScreen(() => import('./WardrobeScreen')), tab: 'me', label: 'Your yeti' },
     { path: paths.install, screen: lazyScreen(() => import('./InstallScreen')), presentation: 'sheet', size: 'auto', tab: 'me', label: 'Add to Home Screen' },
   ],
   services: [{ load: () => import('./service') }],

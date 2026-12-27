@@ -1,5 +1,6 @@
 import { STORAGE_PREFIX } from '../config-static.ts';
 import { createStore, useStore } from '../lib/store.ts';
+import { WEAR, type Wear } from './look.ts';
 
 export type FeedMode = 'deck' | 'perched';
 export type ThemeChoice = 'system' | 'light' | 'dark';
@@ -11,11 +12,13 @@ export interface Prefs {
   haptics: boolean;
   /** Soft taps and chimes. Off unless asked for. */
   sounds: boolean;
+  /** What the yeti wears. */
+  wear: Wear;
 }
 
 const KEY = `${STORAGE_PREFIX}:prefs`;
 const read = (): Prefs => {
-  const base: Prefs = { feedMode: 'deck', theme: 'system', calmMotion: false, haptics: true, sounds: false };
+  const base: Prefs = { feedMode: 'deck', theme: 'system', calmMotion: false, haptics: true, sounds: false, wear: 'auto' };
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Prefs>;
     return {
@@ -24,6 +27,7 @@ const read = (): Prefs => {
       calmMotion: raw.calmMotion === true,
       haptics: raw.haptics !== false,
       sounds: raw.sounds === true,
+      wear: raw.wear && WEAR.includes(raw.wear) ? raw.wear : base.wear,
     };
   } catch {
     return base;

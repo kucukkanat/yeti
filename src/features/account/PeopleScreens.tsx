@@ -11,7 +11,7 @@ function usePerson(): string | null {
 }
 const Broken = ({ title }: { title: string }) => (
   <Screen title={title}>
-    <EmptyState pose="shrug" title="This link is broken" />
+    <EmptyState pose="grump" title="This link is broken" />
   </Screen>
 );
 
@@ -106,7 +106,7 @@ function Followers({ pubkey }: { pubkey: string }) {
       {shown.length > 0 && <People people={shown} />}
       {state === 'busy' && <Spinner />}
       {state !== 'busy' && !shown.length && (
-        <EmptyState pose={state === 'offline' ? 'sleep' : 'search'} title={state === 'offline' ? 'You are offline' : 'No followers found'} {...(state === 'end' ? {} : { action: <Button onClick={again}>Try again</Button> })} />
+        <EmptyState pose={state === 'offline' ? 'cable' : 'search'} title={state === 'offline' ? 'You are offline' : 'No followers found'} {...(state === 'end' ? {} : { action: <Button onClick={again}>Try again</Button> })} />
       )}
       {state === 'more' && shown.length > 0 && (
         <div style={{ display: 'grid', placeItems: 'center', padding: 18 }}>

@@ -43,7 +43,7 @@ export default function StartScreen() {
               'Follow a group to fill your feed. You can change this any time.'
             )}
           </p>
-          <Mascot size={92} react={mood} />
+          <Mascot pose="steps" size={120} react={mood} />
         </div>
       </div>
       {packs.map((p) => (

@@ -13,7 +13,7 @@ export default function ArticleScreen() {
   if (e?.type !== 'address' || e.kind !== Kind.Article)
     return (
       <Screen title="Article">
-        <EmptyState pose="shrug" title="This link is broken" />
+        <EmptyState pose="grump" title="This link is broken" />
       </Screen>
     );
   return <Find pubkey={e.pubkey} identifier={e.identifier} relays={e.relays} />;

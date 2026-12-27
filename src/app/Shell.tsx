@@ -11,6 +11,7 @@ import { APP_NAME } from '../config-static.ts';
 import { useWide } from '../ui/useWide.ts';
 import { readKey, runShortcut } from './shortcuts.ts';
 import { ShortcutSheet } from './ShortcutSheet.tsx';
+import { clearStage, stage } from '../ui/stage.ts';
 import { Toaster } from '../ui/Toast.tsx';
 import { useBadges } from './badges.ts';
 import { ErrorBoundary } from './ErrorBoundary.tsx';
@@ -91,6 +92,11 @@ function Welcome({ covered }: { covered: boolean }) {
   const route = useMemo<RouteInfo>(() => ({ path: links.welcome, params: {}, query: new URLSearchParams() }), []);
   const m = match(links.welcome);
   return m && <Frame screen={m.route.screen} info={info} route={route} />;
+}
+
+function Scenes() {
+  const scene = useStore(stage);
+  return scene && <scene.Stage key={scene.n} scene={scene} onDone={clearStage} />;
 }
 
 export function Shell() {
@@ -180,6 +186,7 @@ export function Shell() {
       <div className={css['app']} data-beside={wide ? '' : undefined} data-guest={me ? undefined : ''}>
         {/* Tabs are keyed by account: another person's app starts clean. */}
         <Stack base={me ? <Tabs key={me} tab={tab} covered={settled} wide={wide} empty={wide && !entries.some((e) => e.presentation === 'push')} /> : <Welcome covered={covered} />} entries={entries} onPop={nav.back} instant={nav.instant} beside={wide} onBaseClick={nav.touchedTabs} />
+        <Scenes />
         <Toaster />
       </div>
       </PresentContext>

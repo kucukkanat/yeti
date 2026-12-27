@@ -1,0 +1,56 @@
+/* Over the screens and behind the messages: he stands on the message about what he does, or on the tab bar. */
+.host {
+  position: absolute;
+  z-index: 9;
+  inset: auto 0 calc(max(120px, var(--kb) + 84px) + 40px);
+  overflow: clip;
+  overflow-clip-margin: 0;
+  pointer-events: none;
+}
+.host[data-news],
+.host[data-scene='plane'],
+.host[data-scene='power'] {
+  bottom: calc(var(--bar-h) + max(18px, var(--safe-bottom)) - 6px);
+}
+.row {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-inline: 14px;
+}
+.cut { flex: none; }
+.golem { flex: none; margin-left: -58px; }
+.host[data-news] .row { justify-content: flex-start; gap: 2px; padding-bottom: 14px; }
+.host[data-news] .cut { margin-bottom: -10px; }
+/* The penguin is slim, his picture is not. */
+.host[data-scene='post'] .cut { margin-inline: -14px -36px; }
+.words {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 52px;
+  max-width: 260px;
+  margin-bottom: 22px;
+  padding: 10px 18px 10px 12px;
+  border-radius: 24px;
+  text-align: left;
+  line-height: 1.25;
+  background: var(--toast);
+  color: var(--on-toast);
+  pointer-events: auto;
+}
+.words > span:last-child { display: grid; min-width: 0; padding-left: 4px; }
+.words > span:last-child > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.host[data-scene='night'] .words > span:last-child > span,
+.host[data-scene='carpet'] .words > span:last-child > span { white-space: normal; }
+:global([data-beside]) .host {
+  left: var(--rail);
+  right: var(--side);
+}
+:global([data-beside]) .host { bottom: 70px; }
+:global([data-beside]) .host[data-news] { bottom: 16px; }
+:global([data-yeti]) { transition: opacity 0.25s; }
+:global(#root):has(.host[data-scene='mute']) :global([data-yeti]) { opacity: 0; }
+:global(#root) .host[data-scene='mute'] :global([data-yeti]) { opacity: 1; }

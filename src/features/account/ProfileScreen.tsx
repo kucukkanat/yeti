@@ -3,7 +3,7 @@ import { shareUrl } from '@/lib/base';
 import { lookUpAddress, type Lookup } from '@/lib/nip05';
 import { links, nav, Redirect, useRoute } from '@/app';
 import { client, isHex64, Kind, nprofile, npub, parseEntity, useContacts, useEvent, useEvents, useIsFollowing, useIsMuted, useMe, useProfile, useTimeline, type NostrEvent } from '@/nostr';
-import { ActionSheet, AddToList, authorColor, Button, EmptyState, Group, Icon, IconButton, Link, Near, NoteRow, Row, Screen, Spinner, askToJoin, useEndNear, toast, toastError } from '@/ui';
+import { ActionSheet, AddToList, authorColor, Button, EmptyState, Group, Icon, IconButton, Link, Near, NoteRow, play, Row, Screen, Spinner, askToJoin, useEndNear, toast, toastError } from '@/ui';
 import { burst, haptic, hop, move } from '@/ui/motion';
 import css from './account.module.css';
 import { copy } from './parts.tsx';
@@ -18,7 +18,7 @@ export default function ProfileScreen() {
   if (e?.type !== 'profile')
     return (
       <Screen title="Profile">
-        <EmptyState pose="shrug" title="This link is broken" />
+        <EmptyState pose="grump" title="This link is broken" />
       </Screen>
     );
   return <Person pubkey={e.pubkey} hints={e.relays} />;
@@ -59,7 +59,7 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
 
   const setMuted = (on: boolean) => {
     haptic();
-    client.actions.setMuted(pubkey, on).then(() => toast(on ? `You will not see ${profile.name} any more` : `${profile.name} is back`, on ? { action: { label: 'Undo', run: () => setMuted(false) } } : {}), toastError);
+    client.actions.setMuted(pubkey, on).then(() => toast(on ? `You will not see ${profile.name} any more` : `${profile.name} is back`, on ? { action: { label: 'Undo', run: () => setMuted(false) } } : {}), toastError).then(() => on && client.actions.isMuted(pubkey) && play({ id: 'mute' }));
   };
   const share = async () => {
     const url = shareUrl(links.profile(pubkey));
@@ -136,7 +136,7 @@ function Person({ pubkey, hints }: { pubkey: string; hints: string[] }) {
           ))}
           {!state.items.length && state.status === 'loading' && <Spinner />}
           {!state.items.length && state.status !== 'loading' && (
-            <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'No notes yet'}>
+            <EmptyState pose={state.offline ? 'cable' : 'sleep'} title={state.offline ? 'You are offline' : 'No notes yet'}>
               {state.offline ? 'Their notes appear when you are back.' : 'When they post something, it shows up here.'}
             </EmptyState>
           )}

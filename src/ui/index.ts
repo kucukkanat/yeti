@@ -7,7 +7,9 @@ export { attachDrag, attachPull, Velocity, type DragHandlers } from './gestures.
 export { Icon } from './Icon.tsx';
 export type { IconName } from './icons.ts';
 export { Dot, EmptyState, Footnote, Group, Heading, Row, Spinner } from './List.tsx';
-export { Mascot, type MascotPose } from './Mascot.tsx';
+export { drawn, Mascot, prepare as prepareClip, type MascotPose } from './Mascot.tsx';
+export { EASEL, little, outfit, WEAR, type Wear } from './look.ts';
+export { play, stage } from './stage.ts';
 export { MediaGrid } from './Media.tsx';
 export { celebrate, like, Mine, MoreButton, NoteActions, repost } from './note/NoteActions.tsx';
 export { NoteMenu, removeNote, save } from './note/NoteMenu.tsx';

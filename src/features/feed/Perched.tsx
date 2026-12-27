@@ -409,7 +409,7 @@ export function Perched({ state, place, layout, ref, onCurrent, onMore, refresh,
           </div>
           <div className={css['end']}>
             {state.end || state.offline ? (
-              <EmptyState pose="sleep" title={state.offline ? 'You are offline' : 'That is everything'}>
+              <EmptyState pose={state.offline ? 'cable' : 'sleep'} title={state.offline ? 'You are offline' : 'That is everything'}>
                 {state.offline ? 'Older notes load when you have a connection.' : 'You have read all the way back.'}
               </EmptyState>
             ) : (

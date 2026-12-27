@@ -14,7 +14,7 @@ export default function PackScreen() {
   if (!address)
     return (
       <Screen title="Follow pack">
-        <EmptyState pose="shrug" title="This link is broken">
+        <EmptyState pose="grump" title="This link is broken">
           Ask for it again.
         </EmptyState>
       </Screen>

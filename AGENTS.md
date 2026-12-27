@@ -22,6 +22,8 @@ Do not bring back what was removed.
 - Backup: 24 words (BIP-39) that are the key itself, like a bitcoin wallet, to write on paper by hand; nothing to print. They can be copied after holding a button to unlock that. The yeti treats the words as a treasure: he digs a chest out while the button is held, checks them with a notepad, buries it, and digs it up at sign-in (`mascot/treasure.py`). He is never on the screen with the words. The other ways are copying the bare key (nsec), and an encrypted file; its suggested password is a sentence to picture (`phrase.ts`).
 - The yeti never speaks; words go next to him. At most one per screen.
 - Other characters: a penguin postman and a baby yeti (`mascot/cast.py`), and a snow golem as the rival (`mascot/golem.py`). All three are approved. The owner approves how a new one looks before it is animated or goes in the app. Models must be smooth, organic and realistic, with character, and sculpted in code: no Meshy. Rejected: a snowman; muscles on the golem.
+- He lives in the app: clothes by the season, a wardrobe with earned pieces (beanie, helmet, golden scarf), a scarf in the colour of the account, a little yeti for the first three weeks of an account made here. Short scenes (`play()` in `src/ui/stage.ts`) for posting, deleting, muting, a new message, a first follower, reading late at night, being online again.
+- Do not wait for the owner: no questions and no permission prompts for their MacBook while they are away. Render here instead.
 - The generated yeti avatars (`public/flock`) stay: they stand in for people without a picture.
 
 ## Where things are
@@ -31,6 +33,7 @@ Do not bring back what was removed.
 | Home feed: one at a time, list | `src/features/feed/Deck.tsx`, `Perched.tsx`, both inside `HomeScreen.tsx` |
 | Pull to refresh | `src/features/feed/useStretchPull.ts`; gestures in `src/ui/gestures.ts` |
 | The yeti and his clips | `src/ui/Mascot.tsx`, `mascot-clips.ts` (generated), `public/mascot` |
+| His clothes, the little one, the short scenes | `src/ui/look.ts`, `src/ui/stage.ts`, `Stage.tsx`; clips in `mascot/life.py`, `clothes.py`, `penguin.py`, `golem.py` |
 | Springs, `hop`, `wobble`, `calm` | `src/ui/motion` |
 | Colours and sizes for all four looks | `src/ui/tokens.css` |
 | Addresses of screens | `src/lib/links.ts` |
