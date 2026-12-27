@@ -162,7 +162,7 @@ def penguin():
     ribbon('strap',pts,ups,.062,.014,STRAP)
     sag=lambda p:clay.box(p*V3(1,1,1)-np.stack([0*p[...,0],0*p[...,0],-.018*np.cos(p[...,0]*9)],-1),(0,0,0),(.185,.078,.135),.045)+.006*noise(p,7,2)
     flap=lambda p:np.maximum(np.abs(sag(p)-.010)-.0085,-(p[...,2]-(-.045+.055*(np.abs(p[...,0])/.19)**2)))
-    bag=[clayform('bag',sag,(-.24,-.13,-.20),(.24,.13,.20),BAG,.0085),clayform('flap',flap,(-.24,-.13,-.20),(.24,.13,.20),STRAP,.0065)]
+    bag=[clayform('bag',lambda p:np.maximum(sag(p),-clay.box(p,(0,0,.075),(.158,.054,.160),.03)),(-.24,-.13,-.20),(.24,.13,.20),BAG,.0085),clayform('flap',flap,(-.24,-.13,-.20),(.24,.13,.20),STRAP,.0065)]
     bag.append(clayform('tab',lambda p:clay.box(p,(0,.102,-.060),(.024,.010,.060),.009),(-.05,.07,-.14),(.05,.13,.02),BAG,.005,1)); bag.append(clayform('buckle',lambda p:np.maximum(clay.box(p,(0,.112,-.055),(.036,.008,.028),.006),-clay.box(p,(0,.112,-.055),(.022,.02,.015),.004)),(-.06,.08,-.11),(.06,.14,.0),BRASS,.004,1))
     for x in np.linspace(-.150,.150,13): bag.append(tube('st',[(x-.007,-.103-.0*x,-.020+.055*(abs(x)/.19)**2),(x+.007,-.103,-.020+.055*(abs(x)/.19)**2)],[.0030]*2,THREAD,res=2))
     def letter(at,r,w): e=box('env',(w,.010,w*.66),at,PAPER,.004,r); return [e]

@@ -1,6 +1,6 @@
 """The snow golem, the yeti's rival: packed from snow, on a skeleton.
     OUT=x.png [POSE=rest|hero] [YAWS=-4,90] [STEP=.008] [CLAY=1] python golem.py        one still
-    CLIP=pound OUT=folder [FRAMES=0,10] python golem.py                           frames of a clip
+    CLIP=grump|topple OUT=folder [FRAMES=0,10] python golem.py                    frames of a clip, framed like the yeti (rig.py)
 Sculpting space: x = his left, y = towards the viewer, z = up. Only his left half is written down; the right half is its mirror.
 Every form names the bone that moves it. The skin follows whichever forms are nearest, so nothing has to be weight-painted."""
 import os; os.environ['WHO']='none'
@@ -55,6 +55,7 @@ for f,(p,_) in TOE.items():
 TREE=A(.50,-.10,1.900); NT=6; TH=.60
 for i in range(NT): B[f'tree{i+1}']=(tuple(TREE+A(.03*(i/NT)**2,0,TH*i/NT)),tuple(TREE+A(.03*((i+1)/NT)**2,0,TH*(i+1)/NT)),'clav.L' if i==0 else f'tree{i}')
 B['robin']=(tuple(HD+A(-.045,-.02,.20)),tuple(HD+A(-.045,-.02,.32)),'head')
+B['lid.L']=(tuple(HD+A(.090,.138,.008)),tuple(HD+A(.090,.138,.058)),'head')
 for b in [b for b in B if b.endswith('.L')]: h,t,p=B[b]; m=lambda v:(-v[0],v[1],v[2]); B[b[:-1]+'R']=(m(h),m(t),p[:-1]+'R' if p.endswith('.L') else p)
 NAMES=list(B)
 # ------------------------------------------------------------------ the body: a few heavy masses that run into each other. No muscles.
@@ -226,7 +227,8 @@ def golem():
     for _ in range(2): v=.5*v+.5*(N_@v)
     W=weights(F,v,t,.030,110); d=drifts(v); N_=neighbours(len(v),t); n=normals(v,t)
     for _ in range(10): n=N_@n
-    v,n=crust(squat(v+unit(n)*d[:,None]),t); o=build('body',v,t,SNOW); keep_rest(o); bind(o,W,arm); K_=1 if not CLAY else 0
+    v,n=crust(squat(v+unit(n)*d[:,None]),t); global arm_skin; ar=np.array([b[:4] in('uarm','farm','hand') or b[0]=='f' and b[1]in'123' or b[:2]=='th' and b[2]in'abc' for b in NAMES]); own=np.where(W[:,ar].sum(1)<.25)[0][::60]; arm_skin=(flip(v)[own],W[own]);   # what he stands or lies on: all but his arms
+    o=build('body',v,t,SNOW); keep_rest(o); bind(o,W,arm); K_=1 if not CLAY else 0
     if K_: rubble(v,n,W,9000,CR,arm)
     G=face(); hv,ht=sculpt(G,(0,HD[1]-.42,HD[2]-.42),(.34,HD[1]+.32,HD[2]+.32),.0046); hv=hv*.5+.5*(neighbours(len(hv),ht)@hv); hW=weights(G,hv,ht,.010,14); hv,hn=crust(hv,ht,True); o=build('face',hv,ht,SNOW); keep_rest(o); bind(o,hW,arm)
     if K_: rubble(*(lambda u:(hv[u],hn[u],hW[u]))(hv[:,2]>HD[2]+.09),260,CR,arm,3)
@@ -234,52 +236,72 @@ def golem():
     for s_ in(-1,1):   # wet dark eyes with ice in them, half under soft lids
         c=HD+A(s_*.090,.138,.008); e=eyeball((c[0],-c[1],c[2]),.056,(s_*.10,-1,.02),'#46B4EC',.60); sh=mat('shine','#FFFFFF',sss=0,rough=.1); b=sh.node_tree.nodes['Principled BSDF']; b.inputs['Emission Color'].default_value=(1,1,1,1); b.inputs['Emission Strength'].default_value=1.
         n=A(-s_*.05,-.12,1.); n/=np.linalg.norm(n); lid=clayform('lid',lambda p,c=c,n=n:np.maximum(np.abs(np.linalg.norm(p-c,axis=-1)-.0605)-.0065,.020-(p-c)@n)-.002,tuple(c-.085),tuple(c+.085),LID,.0040,3); keep_rest(lid)
-        on_bone([e,lid,ball('hl',(c[0]-.018,-c[1]-.0510,c[2]+.010),(.0110,.005,.0120),sh),ball('hl2',(c[0]+.016,-c[1]-.0525,c[2]-.018),(.0050,.003,.0050),sh)],'head',arm)
+        on_bone([lid],'lid.'+('L' if s_>0 else 'R'),arm); on_bone([e,ball('hl',(c[0]-.018,-c[1]-.0510,c[2]+.010),(.0110,.005,.0120),sh),ball('hl2',(c[0]+.016,-c[1]-.0525,c[2]-.018),(.0050,.003,.0050),sh)],'head',arm)
     beard(arm,ice('frozen',.0)); teeth(arm); crystals(arm,ICE); nails(arm,ICE); fir(arm,SNOW); robin(arm); return arm
 # ------------------------------------------------------------------ posing: degrees about the axes of the room, on top of the parent. x+ = lean forward, y- = lift his left arm sideways
 def turn(arm,b,x=0,y=0,z=0):
     p=arm.pose.bones[b]; R=p.bone.matrix_local.to_3x3(); p.rotation_quaternion=(R.inverted()@rot(x,y,z).to_3x3()@R).to_quaternion()
 def both(arm,b,x=0,y=0,z=0): turn(arm,b+'.L',x,y,z); turn(arm,b+'.R',x,-y,-z)
 def fist(arm,s,k):
-    """k: 0 open .. 1 clenched"""
-    q=1 if s=='L' else -1
-    for f in('f1','f2','f3'): [turn(arm,f'{f}{j}.{s}',0,q*a*k,0) for j,a in(('a',66),('b',80),('c',84))]
+    """k: 0 open .. 1 clenched; or one for each finger and the thumb"""
+    q=1 if s=='L' else -1; ks=np.broadcast_to(np.atleast_1d(k),4); k=float(ks[3])
+    for f,g in zip(('f1','f2','f3'),ks): [turn(arm,f'{f}{j}.{s}',0,q*a*float(g),0) for j,a in(('a',66),('b',80),('c',84))]
     T_=Matrix.Identity(3); path=[A(1.150,.270,.750),A(1.030,.395,.625),A(.965,.290,.520),A(.960,.150,.490)]   # the thumb lies across the fingers
     for j,(a0,a1,b0,b1) in enumerate(zip(FING['th'][0],FING['th'][0][1:],path,path[1:])):
         u,w=[Vector((v[0]*q,-v[1],v[2])).normalized() for v in(a1-a0,b1-b0)]; R=u.rotation_difference(w).to_matrix(); L_=T_.inverted()@R; T_=R; p=arm.pose.bones[f'th{"abc"[j]}.{s}']; M_=p.bone.matrix_local.to_3x3(); p.rotation_quaternion=Matrix.Identity(3).to_quaternion().slerp((M_.inverted()@L_@M_).to_quaternion(),k)
 def hero(arm):
     turn(arm,'spine',5); turn(arm,'chest',6,0,0); turn(arm,'neck',-3); turn(arm,'head',-5,0,-4); both(arm,'clav',0,3,0); turn(arm,'uarm.L',-6,-2,0); turn(arm,'uarm.R',4,6,0); turn(arm,'farm.L',-16,6,0); turn(arm,'farm.R',-20,-6,0); fist(arm,'L',1.); fist(arm,'R',1.)
-# ------------------------------------------------------------------ moving. A clip is a few poses with their frame; springs do the rest
+# ------------------------------------------------------------------ moving. A clip says for every frame how he stands and where he is; springs do the rest
 FPS=24
-STAND={'spine':(5,0,0),'chest':(6,0,0),'neck':(-3,0,0),'head':(-5,0,-4),'clav':(0,3,0),'uarm.L':(-6,-2,0),'uarm.R':(4,6,0),'farm.L':(-16,6,0),'farm.R':(-20,-6,0),'fist':1.}
-RAISED={'hips@':(0,.05,-.02),'spine':(-10,0,0),'chest':(-14,0,0),'neck':(-6,0,0),'head':(-8,0,0),'jaw':(9,0,0),'clav':(0,-16,0),'uarm':(-58,-92,0),'farm':(-62,24,0),'fist':1.}
-SLAM={'hips@':(0,.12,-.15),'hips':(20,0,0),'spine':(22,0,0),'chest':(18,0,0),'neck':(-18,0,0),'head':(-22,0,0),'jaw':(12,0,0),'clav':(0,6,0),'uarm':(-52,10,0),'farm':(-14,4,0),'fist':1.}
-OPEN={**STAND,'fist':0.,'farm.L':(-48,4,0),'farm.R':(-48,-4,0),'head':(14,0,0),'neck':(6,0,0)}
-CLIPS={'pound':(72,[(0,STAND),(5,{**STAND,'hips@':(0,0,-.05),'fist':.55}),(17,RAISED),(21,{**RAISED,'chest':(-17,0,0)}),(26,SLAM),(29,{**SLAM,'hips@':(0,.12,-.135),'chest':(14,0,0)}),(35,SLAM),(50,OPEN),(56,{**OPEN,'fist':.15}),(66,STAND),(72,STAND)],26)}
+STAND={'hips@':(0,0,0),'hips':(0,0,0),'spine':(5,0,0),'chest':(6,0,0),'neck':(-3,0,0),'head':(-5,0,-4),'jaw':(0,0,0),'clav':(0,3,0),'uarm.L':(-6,-2,0),'uarm.R':(4,6,0),'farm.L':(-16,6,0),'farm.R':(-20,-6,0),'hand':(0,0,0),'lid':(0,0,0),'fist.L':(1,)*4,'fist.R':(1,)*4}
 def sides(p):
+    """a pose for `uarm` counts for both arms, mirrored"""
     o={}
     for b,v in p.items():
-        if b+'.L' in B: o[b+'.L']=v; o[b+'.R']=(v[0],-v[1],-v[2])
+        if b+'.L' in B: o.setdefault(b+'.L',v); o.setdefault(b+'.R',(v[0],-v[1],-v[2]))
         else: o[b]=v
     return o
-def tracks(keys):
-    from scipy.interpolate import PchipInterpolator as C; K_=[(f,sides(p)) for f,p in keys]; t=[f for f,_ in K_]; return {b:C(t,np.array([np.atleast_1d(p.get(b,(0,0,0) if b!='fist' else 0.)) for _,p in K_],float)) for b in {b for _,p in K_ for b in p}}
+def tracks(*keys):
+    """poses with their frame; each adds to the one before"""
+    from scipy.interpolate import PchipInterpolator as C; now={}; K_=[]
+    for f,p in keys: now={**now,**sides(p)}; K_.append((f,now))
+    t=[f for f,_ in K_]; c={b:C(t,np.array([p.get(b,K_[0][1].get(b,np.zeros(len(v)))) for _,p in K_],float)) for b,v in now.items()}; return lambda f:{b:q(np.clip(f,t[0],t[-1])) for b,q in c.items()}
+def bump(t,at,w): return max(0.,1-abs(t-at)/w)
+def ss(x,a,b): k=min(1,max(0,(x-a)/(b-a))); return k*k*(3-2*k)
+def grump():
+    """he breathes, and it is your fault"""
+    n=48; base=sides(STAND); w=lambda t,ph=0,k=1:math.sin(2*math.pi*(k*t/n-ph)); tap=lambda t,i:max(0,math.sin(2*math.pi*((t-i*2.2)/8)))**2*ss(t,4,8)*(1-ss(t,26,30)); squeeze=lambda t:ss(t,30,35)*(1-ss(t,42,48))
+    def f(t):
+        a=w(t,.05); p={b:np.array(v,float) for b,v in base.items()}; add=lambda b,x=0,y=0,z=0:p.__setitem__(b,p[b]+A(x,y,z))
+        p['hips@']=A(0,0,.012*a); add('spine',-1.6*a); add('chest',-3.0*a); add('neck',1.2*w(t,.10)); add('head',2.6*w(t,.14)+3.*squeeze(t),1.6*w(t,.3),3.*w(t,.22)); add('jaw',2.6*max(0,-w(t,.02)))
+        for s_,q in(('L',1),('R',-1)): add('clav.'+s_,0,-q*4.5*w(t,.08)); add('uarm.'+s_,-2.*w(t,.12),-q*3.*w(t,.10)); add('farm.'+s_,3.*w(t,.18)-7*squeeze(t)*(s_=='R'))
+        p['fist.L']=A(*[.80-.42*tap(t,i) for i in range(3)],.75); p['fist.R']=np.full(4,.72+.28*squeeze(t)); blink=max(bump(t,15,2.6),.0); p['lid.L']=p['lid.R']=A(64*blink+5*squeeze(t),0,0); return p
+    hop_=lambda t:max(0.,1.45*(t-20)/FPS-4.9*((t-20)/FPS)**2)*(t>20)
+    return dict(n=n,loop=True,pose=f,where=lambda t:(0,0,0,0,0),robin=lambda t:((0,0,hop_(t)),30*ss(t,20,26)-30*ss(t,40,47)),scale=.84,at=(-.10,0))
+def topple():
+    """shoved in the chest from the left: he turns to see who, rows with his arms, loses the argument with his feet"""
+    n=64; hit=12; FL={'fist.L':(.15,)*4,'fist.R':(.15,)*4}
+    p=tracks((0,STAND),(3,{}),(6,{'hips@':(0,.05,-.02),'spine':(-10,0,0),'chest':(-12,0,-6),'neck':(12,0,0),'head':(16,0,8),'jaw':(10,0,0),'lid':(-8,0,0),'uarm.L':(-46,-34,0),'uarm.R':(-50,34,0),'farm.L':(-34,0,0),'farm.R':(-34,0,0),**FL}),
+      (10,{'hips@':(0,0,-.05),'spine':(8,0,0),'chest':(10,0,4),'neck':(0,0,0),'head':(-4,0,0),'uarm.L':(-130,-46,0),'uarm.R':(-40,48,0),'thigh.R':(-34,0,0),'shin.R':(38,0,0)}),(14,{'spine':(12,0,0),'chest':(14,0,-4),'uarm.L':(-215,-46,0),'uarm.R':(-135,48,0),'thigh.R':(-6,0,0),'shin.R':(8,0,0),'thigh.L':(0,0,0),'shin.L':(0,0,0)}),
+      (18,{'spine':(4,0,0),'chest':(4,0,4),'head':(10,0,0),'uarm.L':(-300,-46,0),'uarm.R':(-225,46,0),'thigh.L':(-30,0,0),'shin.L':(30,0,0)}),(23,{'hips':(0,0,0),'spine':(-6,0,0),'chest':(-8,0,0),'neck':(16,0,0),'head':(20,0,0),'jaw':(16,0,0),'uarm.L':(-400,-58,0),'uarm.R':(-320,58,0),'farm':(-22,0,0),'thigh.L':(-52,0,0),'thigh.R':(-40,0,0),'shin.L':(34,0,0),'shin.R':(20,0,0)}),
+      (28,{'spine':(6,0,0),'chest':(8,0,0),'neck':(12,0,0),'head':(10,0,0),'uarm.L':(-398,-62,0),'uarm.R':(-322,62,0),'farm':(-14,0,0),'thigh.L':(-78,0,0),'thigh.R':(-70,0,0),'shin.L':(52,0,0),'shin.R':(40,0,0),'lid':(60,0,0)}),(33,{'spine':(0,0,0),'chest':(0,0,0),'neck':(2,0,0),'head':(-2,0,0),'uarm.L':(-368,-44,0),'uarm.R':(-352,44,0),'thigh.L':(-46,0,0),'thigh.R':(-58,0,0),'shin.L':(64,0,0),'shin.R':(34,0,0),'jaw':(6,0,0)}),
+      (40,{'thigh.L':(-30,0,0),'thigh.R':(-20,0,0),'shin.L':(44,0,0),'shin.R':(24,0,0),'head':(16,0,40),'neck':(12,0,16),'uarm.L':(-366,-38,0),'uarm.R':(-356,38,0),'farm':(-26,0,0),'lid':(18,0,0),'fist.L':(.45,)*4,'fist.R':(.35,)*4}),(46,{'head':(20,0,46),'thigh.L':(-34,0,0),'shin.L':(50,0,0),'lid':(26,0,0)}),(52,{}))
+    from scipy.interpolate import PchipInterpolator as C; T_=lambda *k:C([a for a,_ in k],[b for _,b in k])
+    x=T_((0,-.42),(3,-.42),(6,-.36),(10,-.26),(14,-.16),(18,-.12),(22,-.16),(28,-.40),(33,-.31),(40,-.26),(52,-.25)); yaw=T_((0,0),(3,0),(8,-26),(14,-44),(20,-56),(28,-62),(40,-58),(52,-58)); tip=T_((0,0),(3,0),(6,8),(10,11),(14,3),(18,9),(21,24),(24,50),(28,90),(31,84),(34,90),(37,88),(40,90),(52,90)); roll=T_((0,0),(28,0),(33,-7),(39,5),(45,-1.5),(50,0),(52,0))
+    bird=lambda t:((0,0,0),0) if t<5 else (lambda u:((-.35*u-.5*u*u,.10*u,1.5*u+.55*u*u+.05*math.sin(u*40)),-70*min(1,u*3)))((t-5)/FPS)
+    def f(t):   # until frame 15 he only breathes and wonders
+        q=p(t-hit); a=math.sin(t*.26)*(1-ss(t,13,17)); q['chest']=q['chest']-A(2.4*a,0,0); q['head']=q['head']+A(1.6*a,0,9*ss(t,5,11)*(1-ss(t,14,18))); q['lid.L']=q['lid.L']+A(64*bump(t,6,2.6),0,0); q['lid.R']=q['lid.R']+A(64*bump(t,6,2.6),0,0); return q
+    return dict(n=n,loop=False,pose=f,where=lambda t:(*(float(c(max(0,t-hit))) for c in(x,yaw,tip,roll)),1.),robin=lambda t:bird(t-hit),scale=.66,at=(0,0))
+CLIPS={'grump':grump,'topple':topple}
 def plant(arm):
     """feet that stay where they are, whatever the hips do"""
     for s_ in'LR':
         p=arm.pose.bones; f=p['foot.'+s_]; e=link(bpy.data.objects.new('sole.'+s_,None)); e.matrix_world=arm.matrix_world@f.bone.matrix_local; c=p['shin.'+s_].constraints.new('IK'); c.target=e; c.chain_count=2; c=f.constraints.new('COPY_ROTATION'); c.target=e
-def strike(arm,tr,f):
-    for b,c in tr.items():
-        v=c(f)
-        if b=='fist': fist(arm,'L',float(v[0])); fist(arm,'R',float(v[0]))
-        elif b=='hips@': p=arm.pose.bones['hips']; p.location=p.bone.matrix_local.to_3x3().inverted()@Vector((v[0],v[1],v[2]))
+def strike(arm,p):
+    for b,v in p.items():
+        if b[:4]=='fist': fist(arm,b[-1],v)
+        elif b=='hips@': q=arm.pose.bones['hips']; q.location=q.bone.matrix_local.to_3x3().inverted()@Vector(v)
         else: turn(arm,b,*v)
-def rest_on_ground(arm):
-    """fists stop at the snow: his arms spread until they do"""
-    low=lambda s_:min((arm.matrix_world@getattr(arm.pose.bones[f'{f}{j}.{s_}'],e)).z for f in('f1','f2','f3') for j in'abc' for e in('head','tail'))-.10
-    for s_,q in(('L',-1),('R',1)):
-        p=arm.pose.bones['uarm.'+s_]; M_=p.bone.matrix_local.to_3x3(); n=0
-        while low(s_)<0 and n<50: p.rotation_quaternion=(M_.inverted()@rot(0,q*1.2,0).to_3x3()@M_).to_quaternion()@p.rotation_quaternion; bpy.context.view_layer.update(); n+=1
 def aim(arm,chain,pts):
     """turns a chain of bones so that it runs through pts (rest space)"""
     T_=Matrix.Identity(3)
@@ -294,20 +316,33 @@ def spring(mats,parent,chain,arm,hz,damp,most,sub=12):
             x=o/ max(lim,1e-6); l=np.linalg.norm(x); y=o*(math.tanh(l)/l if l>1e-6 else 1); out[f].append(j+np.linalg.inv(RM[f][:3,:3])@y)
             for q in range(sub): a=-w*w*o-2*damp*w*v-acc(min(t[-1],t[f]+q*dt),2)*k**.6*.65; v=v+a*dt; o=o+v*dt
     return out
+def put(arm,c,t):
+    """where he is: x, turned, tipped onto his back, rolled; then down until he touches the snow"""
+    x,yaw,tip,roll,lie=c['where'](t); k=c['scale']; M=Matrix.Translation((c['at'][0]+x,c['at'][1],0))@rot(z=yaw)@rot(x=-tip)@rot(z=roll)@Matrix.Scale(k,4)@Matrix.Translation((0,0,-DROP)); arm.matrix_world=M
+    if lie:
+        bpy.context.view_layer.update(); V,W=arm_skin; R_=[np.array(p.matrix@p.bone.matrix_local.inverted()) for p in (arm.pose.bones[b] for b in NAMES)]; q=np.einsum('nb,bij,nj->ni',W,np.array(R_)[:,:3,:4],np.c_[V,np.ones(len(V))]); z=(q@np.array(M)[:3,:3].T+np.array(M)[:3,3]); arm.matrix_world=Matrix.Translation((0,0,-z[:,2].min()-.012))@M
+    bpy.context.view_layer.update()
+def lifted(arm,parent,pts):
+    """nothing that hangs on him goes into the ground"""
+    b=arm.pose.bones[parent]; M=np.array(arm.matrix_world@b.matrix@b.bone.matrix_local.inverted()); I=np.linalg.inv(M); o=[pts[0]]
+    for i,p in enumerate(pts[1:],1): q=M@np.r_[p,1]; q[2]=max(q[2],.17-.02*i); o.append((I@q)[:3])
+    return o
 def film(arm,name,out):
-    n,keys,hit=CLIPS[name]; tr=tracks(keys); plant(arm); ms=[m for o in bpy.data.objects for m in o.modifiers if m.type=='ARMATURE']; P1=[]
-    for m in ms: m.show_viewport=False
-    for f in range(n+1): strike(arm,tr,f); bpy.context.view_layer.update(); rest_on_ground(arm); P1.append({b:np.array(arm.pose.bones[b].matrix) for b in('clav.L','jaw')})
-    tree=[f'tree{i+1}' for i in range(NT)]; S1=spring([p['clav.L'] for p in P1],'clav.L',tree,arm,(3.6,2.3),.13,.40); S2=spring([p['jaw'] for p in P1],'jaw',['beard1','beard2'],arm,(5.5,3.6),.22,.10)
-    os.makedirs(out,exist_ok=True); fr=[int(x) for x in os.environ['FRAMES'].split(',')] if 'FRAMES' in os.environ else range(0,n); hop_=lambda f:max(0.,2.9*(f-hit)/FPS-4.9*((f-hit)/FPS)**2)*(f>hit)
-    quiet=lambda v:[setattr(m,'show_viewport',v) for m in ms]
-    for f in fr: quiet(False); strike(arm,tr,f); bpy.context.view_layer.update(); rest_on_ground(arm); quiet(True); aim(arm,tree,S1[f]); aim(arm,['beard1','beard2'],S2[f]); p=arm.pose.bones['robin']; p.location=p.bone.matrix_local.to_3x3().inverted()@Vector((0,0,hop_(f)*1.15)); p.scale=(1,)*3; bpy.context.view_layer.update(); render(f'{out}/{f:03d}.png',bg='#9AD4FF')
+    c=CLIPS[name](); n=c['n']; ms=[m for o in bpy.data.objects for m in o.modifiers if m.type=='ARMATURE']; quiet=lambda v:[setattr(m,'show_viewport',v) for m in ms]; quiet(False)
+    arm.matrix_world=Matrix.Translation((*c['at'],0))@Matrix.Scale(c['scale'],4)@Matrix.Translation((0,0,-DROP)); bpy.context.view_layer.update(); c['loop'] and plant(arm); P1=[]
+    for f in range(n+1): strike(arm,c['pose'](f)); put(arm,c,f); P1.append({b:np.array(arm.matrix_world@arm.pose.bones[b].matrix) for b in('clav.L','jaw')})
+    m0=0
+    if c['loop']: P1=P1[:n]*3+P1[:1]; m0=2*n   # the springs are at home in the loop by the third time round
+    tree=[f'tree{i+1}' for i in range(NT)]; S1=spring([p['clav.L'] for p in P1],'clav.L',tree,arm,(3.4,2.1),.12,.36); S2=spring([p['jaw'] for p in P1],'jaw',['beard1','beard2'],arm,(5.0,3.2),.20,.09); os.makedirs(out,exist_ok=True)
+    for f in ([int(x) for x in os.environ['FRAMES'].split(',')] if 'FRAMES' in os.environ else range(n)):
+        if os.path.exists(f'{out}/{f:03d}.png'): continue
+        quiet(False); strike(arm,c['pose'](f)); put(arm,c,f); aim(arm,tree,lifted(arm,'clav.L',S1[m0+f])); aim(arm,['beard1','beard2'],S2[m0+f]); v,z=c['robin'](f); p=arm.pose.bones['robin']; turn(arm,'robin',0,0,z); I=(arm.matrix_world@arm.pose.bones['head'].matrix@arm.pose.bones['head'].bone.matrix_local.inverted()).to_3x3().inverted(); p.location=p.bone.matrix_local.to_3x3().inverted()@(I@Vector(v)); quiet(True); bpy.context.view_layer.update(); render(f'{out}/{f:03d}.png',bg='#9AD4FF')
 def look(y): o=cam.location; a=math.radians(y); d=math.hypot(o.x,o.y); cam.location=(math.sin(a)*d,-math.cos(a)*d,o.z); cam.rotation_euler=(T0-cam.location).to_track_quat('-Z','Y').to_euler()
 if __name__=='__main__':
     arm=golem(); P0=env('POSE','hero'); P0=='hero' and hero(arm); bpy.context.view_layer.update()
     key=bpy.data.objects['key'].data; key.energy*=1.12; bpy.data.objects['fill'].data.energy*=.55; sc.world.node_tree.nodes['Background'].inputs[1].default_value=.34; T0=Vector((env('AIMX',0.),-env('AIMY',0.),T0.z)); cam.location.z=env('CAMZ',1.5)
     cam.data.clip_start=env('CLIPN',.1)
-    if 'CLIP' in os.environ: arm.pose.bones[0].rotation_mode='QUATERNION'; look(env('YAWC',-18.)); film(arm,os.environ['CLIP'],env('OUT','out')); sys.exit()
+    if 'CLIP' in os.environ: cam.data.lens=97; T0=Vector((.02,0,1.47)); look(-4.); film(arm,os.environ['CLIP'],env('OUT','out')); sys.exit()
     if 'SAVE' in os.environ: bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(os.environ['SAVE'])); sys.exit()
     for y in str(env('YAWS','-4')).split(','):   # several sides in one go
         look(float(y)); a=math.radians(float(y))
