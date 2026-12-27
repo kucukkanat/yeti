@@ -21,6 +21,7 @@ Do not bring back what was removed.
 - The push server runs on exe.dev, as the VM `yeti-push` (`server/README.md`). It moved there from Fly.io. It is written in Rust to use little memory (6 MB; it was 118 MB with Node): keep it small, on one thread, with few libraries. Only one may run: two send everything twice.
 - Backup: 24 words (BIP-39) that are the key itself, like a bitcoin wallet, to write on paper by hand; nothing to print. They can be copied after holding a button to unlock that. The yeti treats the words as a treasure: he digs a chest out while the button is held, checks them with a notepad, buries it, and digs it up at sign-in (`mascot/treasure.py`). He is never on the screen with the words. The other ways are copying the bare key (nsec), and an encrypted file; its suggested password is a sentence to picture (`phrase.ts`).
 - The yeti never speaks; words go next to him. At most one per screen.
+- Other characters (`mascot/cast.py`): a penguin postman, a snow golem as the rival, a baby yeti. The owner approves how they look before they are animated or go in the app. Models must be smooth, organic and realistic, with character. A snowman was rejected.
 - The generated yeti avatars (`public/flock`) stay: they stand in for people without a picture.
 
 ## Where things are
