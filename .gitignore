@@ -10,4 +10,5 @@ __pycache__/
 *.tsbuildinfo
 tests/e2e/shots/
 mascot/out/
+mascot/site/
 .DS_Store

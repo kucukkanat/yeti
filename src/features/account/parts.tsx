@@ -48,17 +48,28 @@ export function Yeti({ pose, size }: { pose: MascotPose; size: number }) {
   );
 }
 
+const HOLD_MS = 1200;
 /**
  * For things that cannot be undone. Hold it until it fills up. Without a pointer (keyboard, screen reader)
  * it asks for a second press instead.
  */
-export function HoldButton({ children, again, onDone }: { children: string; again: string; onDone(): void }) {
+export function HoldButton({ children, again, onDone, progress }: { children: string; again: string; onDone(): void; /** How full it is, from 0 to 1, for something that moves along with it. */ progress?: React.RefObject<number> }) {
   const fill = useRef<HTMLSpanElement>(null);
   const run = useRef<Animation | null>(null);
   const [armed, setArmed] = useState(false);
+  const last = useRef<Animation | null>(null);
   const start = () => {
-    const a = fill.current!.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1200, fill: 'forwards' });
-    run.current = a;
+    const a = fill.current!.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: HOLD_MS, fill: 'forwards' });
+    // Pressed again while it drains, it goes on from there.
+    a.currentTime = last.current?.playState === 'running' ? last.current.currentTime : 0;
+    last.current?.cancel();
+    last.current = run.current = a;
+    const tell = () => {
+      if (!progress || last.current !== a) return;
+      progress.current = Number(a.currentTime ?? 0) / HOLD_MS;
+      if (a.playState === 'running') requestAnimationFrame(tell);
+    };
+    tell();
     haptic();
     a.onfinish = () => {
       if (run.current !== a || a.playbackRate < 0) return;
@@ -98,8 +109,10 @@ export function HoldButton({ children, again, onDone }: { children: string; agai
       onClick={(e) => {
         // detail is 0 when the click did not come from a pointer.
         if (e.detail) return;
-        if (armed) onDone();
-        else setArmed(true);
+        if (armed) {
+          if (progress) progress.current = 1;
+          onDone();
+        } else setArmed(true);
       }}
     >
       <span ref={fill} className={css['fill']} />

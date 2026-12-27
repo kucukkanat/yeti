@@ -4,12 +4,20 @@ import css from './Mascot.module.css';
 import { haptic } from './motion/haptic.ts';
 import { calm } from './motion/spring.ts';
 
-export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled' | 'found' | 'toss';
+export type MascotPose = 'idle' | 'wave' | 'search' | 'sleep' | 'shrug' | 'carry' | 'happy' | 'startled' | 'found' | 'toss' | 'chest' | 'bury' | 'quiz' | 'right' | 'wrong' | 'dig' | 'treasure';
 
 /** What he does when a pose is asked for. One-off clips start and end standing still, so they always flow into idle. */
-const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled', found: 'found', toss: 'toss' };
+const DOES: Record<MascotPose, Clip> = { idle: 'idle', wave: 'thumbsup', search: 'puzzled', sleep: 'sleep', shrug: 'puzzled', carry: 'thumbsup', happy: 'celebrate', startled: 'startled', found: 'found', toss: 'toss', chest: 'chest', bury: 'bury', quiz: 'quiz', right: 'right', wrong: 'wrong', dig: 'dig', treasure: 'treasure' };
 /** The frame that tells the story by itself, shown when motion is calm. */
-const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0, book: 39 };
+const STILL: Partial<Record<Clip, number>> = { thumbsup: 24, puzzled: 57, celebrate: 18, startled: 7, sleep: 0, idle: 0, book: 39, chest: 31, bury: 75, quiz: 0, right: 20, wrong: 26, dig: 4, treasure: 32 };
+/** What comes after a clip that does not end standing still. */
+const THEN: Partial<Record<Clip, Clip>> = { book: 'read', right: 'quiz', wrong: 'quiz' };
+/** These end in a picture of their own, and he stays in it. */
+const STAYS: readonly Clip[] = ['bury', 'treasure'];
+/** These begin in the middle of something: a picture of him standing about would only flash up before them. */
+const BUSY: readonly Clip[] = ['chest', 'bury', 'quiz', 'dig'];
+/** What is likely to be wanted next. Only fetched: each takes a lot of memory once decoded. */
+const SOON: Partial<Record<Clip, readonly Clip[]>> = { book: ['found', 'toss'], quiz: ['right', 'wrong', 'bury'], dig: ['treasure'], chest: ['quiz'] };
 /** The frame at which a clip gets to the point: pages leave the book, or he shrugs. `onCue` is called then. */
 const CUE: Partial<Record<Clip, number>> = { found: 15, toss: 24 };
 /** Two pages are turned in a loop of reading. He looks up only between them, and not before the first. */
@@ -72,6 +80,8 @@ interface Props {
   size?: number;
   /** Set while a list is pulled, 1 where letting go refreshes: he takes out his book under the finger, without renders. Then he reads until `react`. */
   pull?: RefObject<number | undefined>;
+  /** From 0 to 1, while a button is held for example: his clip is wherever this is, without renders. */
+  held?: RefObject<number>;
   /** Let people poke him. */
   pokeable?: boolean;
   /** Something nice happened: a new `n` plays this once, from whatever he is doing. */
@@ -81,7 +91,7 @@ interface Props {
 }
 
 /** The yeti. He never speaks: put words next to him, not in his mouth. Decorative, so hidden from screen readers. */
-export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react, onCue }: Props) {
+export function Mascot({ pose = 'idle', size = 160, pull, held, pokeable = true, react, onCue }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const play = useRef<(clip: Clip) => void>(() => {});
   const pokes = useRef<number[]>([]);
@@ -159,6 +169,8 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
           if (mine !== asked) return;
           pending = undefined;
           failed = next;
+          // The still is better than nobody.
+          el.parentElement?.removeAttribute('data-late');
         },
       );
     };
@@ -172,6 +184,10 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
       raf = 0;
       // The first clip is still on its way; it wakes him when it is here.
       if (!img) return;
+      if (held) {
+        draw(Math.round(Math.min(1, Math.max(0, held.current)) * (info(clip).frames - 1)), now);
+        return wake();
+      }
       const p = pull?.current;
       if (p !== undefined && CLIPS.book) {
         next = undefined;
@@ -201,7 +217,9 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
         } else if (loop) draw(f % frames, now);
         else if (f < frames) draw(f, now);
         else {
-          if (clip === 'book') return void want('read');
+          if (STAYS.includes(clip)) return;
+          const then = THEN[clip];
+          if (then) return void want(then);
           // Over, and he stands still. The next clip wakes him when it is here; until then there is nothing to draw.
           if (want('idle') && info(own).loop && own !== 'idle') {
             clearTimeout(nod);
@@ -238,9 +256,10 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
         if (!img) start(pull?.current !== undefined ? has('book') : clip);
         // Ready for the next moment, once the current one is on screen.
         idle = window.setTimeout(() => {
-          void sheet(pull ? 'read' : 'idle').catch(() => {});
-          // Only fetched: one of them is needed in a moment, and each takes a lot of memory once decoded.
-          if (pull) for (const c of ['found', 'toss'] as const) void get(c).catch(() => {});
+          const at = pull ? 'book' : own;
+          if (pull) void sheet('read').catch(() => {});
+          else if (!SOON[at] && !STAYS.includes(at)) void sheet('idle').catch(() => {});
+          for (const c of SOON[at] ?? []) void get(c).catch(() => {});
         }, 400);
       }
       if (seen && !was) again();
@@ -250,7 +269,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     document.addEventListener('visibilitychange', again);
     addEventListener('online', again);
     return () => { gone = true; give(img); give(before?.img); cancelAnimationFrame(raf); [idle, rest, nod].forEach(clearTimeout); io.disconnect(); document.removeEventListener('visibilitychange', again); removeEventListener('online', again); };
-  }, [pose, pull]);
+  }, [pose, pull, held]);
 
   const last = useRef(react?.n);
   useEffect(() => {
@@ -267,7 +286,7 @@ export function Mascot({ pose = 'idle', size = 160, pull, pokeable = true, react
     else play.current('startled');
   };
   return (
-    <span className={css['yeti']} data-pose={pose} aria-hidden="true" style={{ width: size, height: h, backgroundImage: `url(${import.meta.env.BASE_URL}mascot/still.webp)` }} onPointerDown={pokeable ? poke : undefined}>
+    <span className={css['yeti']} data-pose={pose} data-late={BUSY.includes(DOES[pose]) ? '' : undefined} aria-hidden="true" style={{ width: size, height: h, backgroundImage: `url(${import.meta.env.BASE_URL}mascot/still.webp)` }} onPointerDown={pokeable ? poke : undefined}>
       <canvas ref={canvas} width={w} height={Math.round((w * FRAME.h) / FRAME.w)} />
     </span>
   );

@@ -9,7 +9,7 @@ Jumps follow real ballistics: airtime and height always agree with gravity."""
 import os; os.environ.setdefault('SNOW','0')
 from yeti import *
 from lib import GROOMS
-import props
+import props, treasure
 FPS=24; G9=9.8
 # ------------------------------------------------------------------ skeleton (rest pose, world space)
 S={'hips':((0,0,.62),(0,0,.86),None),'spine':((0,0,.86),(0,0,1.12),'hips'),'chest':((0,0,1.12),(0,0,1.42),'spine'),'head':((-.02,0,1.44),(-.07,-.05,2.15),'chest'),
@@ -91,6 +91,8 @@ def clips():
     C['puzzled']=(n,False,lambda t:dict(squash=1+.03*sh(t)-.012*abs(tl(t)),lean=1.6*tl(t-2),head=(3,13*tl(t),-12*tl(t-1)),look=.9*tl(t+2),arms=mix(REST,SH,sh(t)),lid=blinkat(9,38,66)(t),mouth='flat' if 6<t<66 else 'smile'))
     # pull to refresh: book, read, found, toss
     props.story(C,track,mix,REST,SHRUG,rot,tr,blinkat,hop,sinp)
+    # the backup of an account: chest, bury, quiz, right, wrong, dig, treasure
+    treasure.story(C,track,mix,REST,SHRUG,UP,CHEER,rot,tr,blinkat,hop,sinp)
     return C
 # ------------------------------------------------------------------ pose to bone matrices
 def reach(s,at,to):
@@ -133,7 +135,7 @@ def bone_for(name):
 def skin(P,W,M): return np.einsum('nb,bij,nj->ni',W,M[:,:3,:3],P)+W@M[:,:3,3]
 class Yeti:
     def __init__(s):
-        s.parts=[]; s.face=[]; s.book=s.specs=None
+        s.parts=[]; s.face=[]; s.book=s.specs=s.things=None
         for o in [o for o in bpy.data.objects if o.type=='MESH' and not o.name.startswith(('snow','Plane'))]:
             n=len(o.data.vertices); v=np.empty(n*3,'f'); o.data.vertices.foreach_get('co',v); v=v.reshape(-1,3).astype(float); M=np.array(o.matrix_world); v=v@M[:3,:3].T+M[:3,3]
             o.parent=None; o.matrix_world=Matrix.Identity(4); o.data.vertices.foreach_set('co',v.astype('f').ravel()); k=o.name.split('.')[0]
@@ -147,7 +149,7 @@ class Yeti:
         for g in s.hair:
             c=g['clump']; k=c.max()+1; cnt=np.maximum(np.bincount(c,minlength=k),1); av=lambda a:np.stack([np.bincount(c,a[:,j],k) for j in range(a.shape[1])],1)/cnt[:,None]
             g['k']=k; g['tip']=av(g['X'][:,-1]); g['Wt']=av(g['W']); g['len']=np.maximum(np.linalg.norm(av(g['X'][:,-1]-g['X'][:,0]),axis=1),.03); g['w0']=2*math.pi*np.random.default_rng(3).uniform(3.1,4.4,k)*(1.25 if g['src']=='head' else 1)*np.sqrt(.2/g['len'])
-        s.book=props.Book(); s.specs=props.Specs()
+        s.book=props.Book(); s.specs=props.Specs(); s.things=treasure.Treasure()
         s.reset()
     def mouths(s):
         def m(name,pts,r): 
@@ -215,7 +217,7 @@ class Yeti:
             else: q[:,2]=ez+(q[:,2]-ez)*(1+.2*wide); q[:,1]+=.2*(lid>.35)
             q[:,0]+=sx*.15+look; x0=sx*.15; dy=lambda x:-.4*np.sqrt(np.maximum(0,1-(x/.47)**2)); q[:,1]+=dy(x0+look)-dy(x0)
             w=q@HRn.T+np.array(HC); o.data.vertices.foreach_set('co',(w@hd[:3,:3].T+hd[:3,3]).astype('f').ravel()); o.data.update()
-        s.book.pose(p.get('book'),(p.get('book') or {}).get('m')); s.specs.pose(p.get('specs'),D)
+        s.book.pose(p.get('book'),(p.get('book') or {}).get('m')); s.specs.pose(p.get('specs'),D); s.things.pose(p,D)
         mo=p.get('mouth','smile')
         for n,l in s.m.items():
             for o,v in l: o.hide_render=n!=mo; o.data.vertices.foreach_set('co',(v@hd[:3,:3].T+hd[:3,3]).astype('f').ravel()); o.data.update()

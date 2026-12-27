@@ -172,6 +172,17 @@ test('account: 24 words on paper bring the same account back', async ({ open, sh
   await shot(page, 'account-words-before');
   const hold = await page.getByRole('button', { name: 'Hold to show the words' }).boundingBox();
   const t = await touch(page);
+  // The chest follows the button: up while it is held, and back when it is let go.
+  const chest = () => page.locator('[data-pose="chest"] canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL().length + c.toDataURL().slice(-400));
+  await until(async () => (await page.locator('[data-pose="chest"] canvas[data-on="chest"]').count()) === 1, 'he is there');
+  await page.waitForTimeout(300);
+  const buried = await chest();
+  await t.down(hold.x + 60, hold.y + 20);
+  await page.waitForTimeout(600);
+  check((await chest()) !== buried, 'the chest comes up');
+  await t.up();
+  await until(async () => (await chest()) === buried, 'and sinks back');
+  check((await page.locator('ol li').count()) === 0, 'nothing is shown');
   await t.down(hold.x + 60, hold.y + 20);
   await page.locator('ol li').first().waitFor();
   await t.up();
@@ -213,6 +224,7 @@ test('account: 24 words on paper bring the same account back', async ({ open, sh
     await page.getByRole('button', { name: words[at - 1], exact: true }).tap();
   }
   await heading(page, 'You are backed up').waitFor();
+  await page.locator('[data-pose="bury"] canvas[data-on="bury"]').waitFor();
 
   for (const mode of ['deck', 'perched'] as const) {
     const back = await open({ path: '/sign-in', mode, dark: mode === 'perched' });
@@ -225,6 +237,7 @@ test('account: 24 words on paper bring the same account back', async ({ open, sh
     await back.getByRole('alert').filter({ hasText: /Word 24|There should be 24|belong together/ }).waitFor();
     await field.fill(words.map((w, i) => `${i + 1}. ${w[0]!.toUpperCase()}${w.slice(1)}`).join('\n'));
     await back.locator('section[aria-label="Your words"] form').getByRole('button', { name: 'Sign in' }).tap();
+    await back.locator('canvas[data-on="treasure"]').waitFor();
     await back.getByRole('button', { name: 'You', exact: true }).click({ timeout: 15000 });
     await heading(back, 'Sam Rivera').waitFor();
   }

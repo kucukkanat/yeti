@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { nav } from '@/app';
 import { client, npub, useAccount, useProfile, type Account } from '@/nostr';
-import { Button, EmptyState, Group, Icon, Row, Screen, Spinner, TextField, toast, toastError } from '@/ui';
+import { Button, EmptyState, Group, Icon, Mascot, Row, Screen, Spinner, TextField, toast, toastError } from '@/ui';
 import { burst, haptic, move } from '@/ui/motion';
 import css from './account.module.css';
 import { backupFile, backupFileName, passwordProblem } from './backup.ts';
@@ -191,12 +191,13 @@ function Done({ way }: { way: 'words' | 'file' | 'key' }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const r = ref.current?.getBoundingClientRect();
-    if (r) burst(r.left + r.width / 2, r.top + 120, ['#FFC53D', '#8CE0BC', '#9AD4FF', '#FF9F7D'], 22);
-  }, []);
+    if (r && way !== 'words') burst(r.left + r.width / 2, r.top + 120, ['#FFC53D', '#8CE0BC', '#9AD4FF', '#FF9F7D'], 22);
+  }, [way]);
   return (
     <Screen title="Backup">
       <div ref={ref} className={`${css['stack']} ${css['center']}`}>
-        <Yeti pose="happy" size={190} />
+        {/* The words are a treasure: he buries it and tells nobody. */}
+        {way === 'words' ? <Mascot pose="bury" size={210} pokeable={false} /> : <Yeti pose="happy" size={190} />}
         <h2 className={css['big']}>You are backed up</h2>
         <p className={css['lead']}>{BACK[way]}</p>
         <Button wide onClick={() => nav.back()}>

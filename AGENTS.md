@@ -19,7 +19,7 @@ Do not bring back what was removed.
 - **Perched header: only the title and its buttons.** The row of heads that stood there, and stretched during a refresh, was removed.
 - **Pull to refresh belongs to the yeti, in both looks.** The finger makes him take a book from behind his back and put on glasses. He turns pages while the servers are asked, one at least. New notes: he shakes the book and its pages fly out and become the notes. Nothing new: the book goes over his shoulder and he shrugs. (`Reader.tsx`, `pages.ts`, `useStretchPull.ts`; clips in `mascot/props.py`.)
 - The push server runs on exe.dev, as the VM `yeti-push` (`server/README.md`). It moved there from Fly.io. It is written in Rust to use little memory (6 MB; it was 118 MB with Node): keep it small, on one thread, with few libraries. Only one may run: two send everything twice.
-- Backup: 24 words (BIP-39) that are the key itself, like a bitcoin wallet, to write on paper by hand; nothing to print. They can be copied after holding a button to unlock that. The other ways are copying the bare key (nsec), and an encrypted file; its suggested password is a sentence to picture (`phrase.ts`).
+- Backup: 24 words (BIP-39) that are the key itself, like a bitcoin wallet, to write on paper by hand; nothing to print. They can be copied after holding a button to unlock that. The yeti treats the words as a treasure: he digs a chest out while the button is held, checks them with a notepad, buries it, and digs it up at sign-in (`mascot/treasure.py`). He is never on the screen with the words. The other ways are copying the bare key (nsec), and an encrypted file; its suggested password is a sentence to picture (`phrase.ts`).
 - The yeti never speaks; words go next to him. At most one per screen.
 - The generated yeti avatars (`public/flock`) stay: they stand in for people without a picture.
 
@@ -64,7 +64,7 @@ E2E_PORT=4181 E2E_RELAYS=7717,7718 E2E_DIST=/tmp/dist1 E2E_SHOTS=/tmp/shots1 nod
 ## Pitfalls
 
 - First-load JavaScript is close to its budget (`scripts/check-size.ts`). Load new things lazily and avoid new packages.
-- New yeti clips: `mascot/README.md`. Try them small first (`SIZE=230 SPP=3 N=14000 FRAMES=...`, 3 s a frame); the final bake takes about 15 s a frame on four cores, so run it in the background.
+- New yeti clips: `mascot/README.md`. Try them small first (`SIZE=230 SPP=3 N=14000 FRAMES=...`, 3 s a frame); the final bake takes about 15 s a frame on four cores, so run it in the background, or on the owner's MacBook when it is attached (`mascot/gpu.py`, 2 s a frame).
 - `move(el)` writes inline `transform`: no CSS `transform` on the same element.
 - The skeleton (`Skeleton.tsx`, `home.module.css`) copies the height of the list's header. Change both.
 - Features never import each other; lint enforces the layers.

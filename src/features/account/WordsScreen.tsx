@@ -1,9 +1,9 @@
 import { wordlist } from '@scure/bip39/wordlists/english.js';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { nav } from '@/app';
 import { client, useProfile } from '@/nostr';
-import { Avatar, Button, Footnote, Group, Pressable, Row, Screen, Spinner, TextArea, useScreen } from '@/ui';
-import { haptic, move } from '@/ui/motion';
+import { Avatar, Button, Footnote, Group, Mascot, Pressable, Row, Screen, TextArea, useScreen } from '@/ui';
+import { calm, haptic, move } from '@/ui/motion';
 import css from './account.module.css';
 import { completions, splitWords, wordProblem } from './words.ts';
 
@@ -17,32 +17,48 @@ async function known(people: string[]): Promise<string[]> {
   return Promise.race([found, new Promise<string[]>((r) => setTimeout(() => r([]), 5000))]).catch(() => []);
 }
 
-/** Back in with the words from paper. */
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, calm() ? 0 : ms));
+/** One round of digging, and the time to see what he found. */
+const DIG = 1200;
+const FOUND = 1900;
+
+/** Back in with the words from paper. The yeti digs up what he buried when they were written down. */
 export default function WordsScreen() {
   const [text, setText] = useState(() => draft);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [found, setFound] = useState(0);
+  const yeti = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (busy) yeti.current?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'instant' : 'smooth' });
+  }, [busy]);
   const field = useRef<HTMLDivElement>(null);
   const words = splitWords(text);
   const more = completions(text, wordlist);
   const fail = (e: string) => {
     setError(e);
     setBusy(false);
+    setFound(0);
     if (field.current) void move(field.current).kick({ x: 900 }, 'bouncy');
   };
   const enter = async (pubkey: string) => {
+    setBusy(true);
+    setFound((n) => n + 1);
+    haptic('success');
+    await wait(FOUND);
     await client.session.importWords(words.join(' '), pubkey);
     draft = '';
-    haptic('success');
     nav.popToRoot();
   };
   const submit = async () => {
     const problem = wordProblem(words, wordlist);
     if (problem) return fail(problem);
+    // The keyboard makes room for him.
+    (document.activeElement as HTMLElement | null)?.blur();
     setBusy(true);
     setError(null);
     try {
-      const people = await client.session.readWords(words.join(' '));
+      const [people] = await Promise.all([client.session.readWords(words.join(' ')), wait(DIG)]);
       // 24 words can be read in two ways. Usually only one of them leads to someone.
       const real = people.length > 1 ? await known(people) : people;
       if (real.length === 1) return await enter(real[0]!);
@@ -98,9 +114,13 @@ export default function WordsScreen() {
           ))}
         </div>
         <Button wide type="submit" disabled={busy || !words.length}>
-          {busy ? 'Looking for your account' : 'Sign in'}
+          {!busy ? 'Sign in' : found ? 'Here you are' : 'Digging up your account'}
         </Button>
-        {busy && <Spinner label="Working" />}
+        {busy && (
+          <div ref={yeti}>
+            <Mascot pose="dig" size={190} react={{ pose: 'treasure', n: found }} pokeable={false} />
+          </div>
+        )}
       </form>
     </Screen>
   );
